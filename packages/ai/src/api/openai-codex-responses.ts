@@ -287,6 +287,7 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
 							resolveCodexWebSocketUrl(model.baseUrl),
 							body,
 							websocketHeaders,
+							String(accountId),
 							output,
 							stream,
 							model,
@@ -897,7 +898,7 @@ export interface OpenAICodexWebSocketDebugStats {
 	lastWebSocketError?: string;
 }
 
-const websocketSessionCache = new Map<string, CachedWebSocketConnection>();
+const websocketSessionCache = new Map<string, Map<string, CachedWebSocketConnection>>();
 const websocketDebugStats = new Map<string, OpenAICodexWebSocketDebugStats>();
 
 function getOrCreateWebSocketDebugStats(sessionId: string): OpenAICodexWebSocketDebugStats {
@@ -938,13 +939,15 @@ export function closeOpenAICodexWebSocketSessions(sessionId?: string): void {
 		closeWebSocketSilently(entry.socket, 1000, "debug_close");
 	};
 	if (sessionId) {
-		const entry = websocketSessionCache.get(sessionId);
-		if (entry) closeEntry(entry);
+		const accounts = websocketSessionCache.get(sessionId);
+		if (accounts) {
+			for (const entry of accounts.values()) closeEntry(entry);
+		}
 		websocketSessionCache.delete(sessionId);
 		return;
 	}
-	for (const entry of websocketSessionCache.values()) {
-		closeEntry(entry);
+	for (const accounts of websocketSessionCache.values()) {
+		for (const entry of accounts.values()) closeEntry(entry);
 	}
 	websocketSessionCache.clear();
 }
@@ -1032,14 +1035,18 @@ function closeWebSocketSilently(socket: WebSocketLike, code = 1000, reason = "do
 	} catch {}
 }
 
-function scheduleSessionWebSocketExpiry(sessionId: string, entry: CachedWebSocketConnection): void {
+function scheduleSessionWebSocketExpiry(
+	sessionId: string,
+	accountId: string,
+	entry: CachedWebSocketConnection,
+): void {
 	if (entry.idleTimer) {
 		clearTimeout(entry.idleTimer);
 	}
 	entry.idleTimer = setTimeout(() => {
 		if (entry.busy) return;
 		closeWebSocketSilently(entry.socket, 1000, "idle_timeout");
-		websocketSessionCache.delete(sessionId);
+		removeSessionWebSocketAccount(sessionId, accountId);
 	}, SESSION_WEBSOCKET_CACHE_TTL_MS);
 }
 
@@ -1121,10 +1128,17 @@ async function connectWebSocket(
 	});
 }
 
+function removeSessionWebSocketAccount(sessionId: string, accountId: string): void {
+	const accounts = websocketSessionCache.get(sessionId);
+	accounts?.delete(accountId);
+	if (accounts?.size === 0) websocketSessionCache.delete(sessionId);
+}
+
 async function acquireWebSocket(
 	url: string,
 	headers: Headers,
 	sessionId: string | undefined,
+	accountId: string,
 	signal?: AbortSignal,
 	connectTimeoutMs?: number,
 	env?: ProviderEnv,
@@ -1143,7 +1157,7 @@ async function acquireWebSocket(
 		};
 	}
 
-	const cached = websocketSessionCache.get(sessionId);
+	const cached = websocketSessionCache.get(sessionId)?.get(accountId);
 	if (cached) {
 		if (cached.idleTimer) {
 			clearTimeout(cached.idleTimer);
@@ -1151,7 +1165,7 @@ async function acquireWebSocket(
 		}
 		if (!cached.busy && isWebSocketSessionExpired(cached)) {
 			closeWebSocketSilently(cached.socket, 1000, "connection_age_limit");
-			websocketSessionCache.delete(sessionId);
+			removeSessionWebSocketAccount(sessionId, accountId);
 		} else if (!cached.busy && isWebSocketReusable(cached.socket)) {
 			cached.busy = true;
 			return {
@@ -1161,11 +1175,11 @@ async function acquireWebSocket(
 				release: ({ keep } = {}) => {
 					if (!keep || !isWebSocketReusable(cached.socket)) {
 						closeWebSocketSilently(cached.socket);
-						websocketSessionCache.delete(sessionId);
+						removeSessionWebSocketAccount(sessionId, accountId);
 						return;
 					}
 					cached.busy = false;
-					scheduleSessionWebSocketExpiry(sessionId, cached);
+					scheduleSessionWebSocketExpiry(sessionId, accountId, cached);
 				},
 			};
 		}
@@ -1181,13 +1195,18 @@ async function acquireWebSocket(
 		}
 		if (!isWebSocketReusable(cached.socket)) {
 			closeWebSocketSilently(cached.socket);
-			websocketSessionCache.delete(sessionId);
+			removeSessionWebSocketAccount(sessionId, accountId);
 		}
 	}
 
 	const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
 	const entry: CachedWebSocketConnection = { socket, busy: true, createdAt: Date.now() };
-	websocketSessionCache.set(sessionId, entry);
+	let accounts = websocketSessionCache.get(sessionId);
+	if (!accounts) {
+		accounts = new Map();
+		websocketSessionCache.set(sessionId, accounts);
+	}
+	accounts.set(accountId, entry);
 	return {
 		socket,
 		entry,
@@ -1196,13 +1215,13 @@ async function acquireWebSocket(
 			if (!keep || !isWebSocketReusable(entry.socket)) {
 				closeWebSocketSilently(entry.socket);
 				if (entry.idleTimer) clearTimeout(entry.idleTimer);
-				if (websocketSessionCache.get(sessionId) === entry) {
-					websocketSessionCache.delete(sessionId);
+				if (websocketSessionCache.get(sessionId)?.get(accountId) === entry) {
+					removeSessionWebSocketAccount(sessionId, accountId);
 				}
 				return;
 			}
 			entry.busy = false;
-			scheduleSessionWebSocketExpiry(sessionId, entry);
+			scheduleSessionWebSocketExpiry(sessionId, accountId, entry);
 		},
 	};
 }
@@ -1476,6 +1495,7 @@ async function processWebSocketStream(
 	url: string,
 	body: RequestBody,
 	headers: Headers,
+	accountId: string,
 	output: AssistantMessage,
 	stream: AssistantMessageEventStream,
 	model: Model<"openai-codex-responses">,
@@ -1488,6 +1508,7 @@ async function processWebSocketStream(
 		url,
 		headers,
 		options?.sessionId,
+		accountId,
 		options?.signal,
 		websocketConnectTimeoutMs,
 		options?.env,
