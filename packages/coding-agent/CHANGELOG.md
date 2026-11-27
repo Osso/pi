@@ -295,6 +295,7 @@
 
 ### Fixed
 
+- Fixed the Bun binary ignoring `httpIdleTimeoutMs`: Bun's native fetch kept its own five-minute idle timeout, so provider requests that waited longer than five minutes for a response failed with "Request timed out."
 - Fixed `/run-plan <file>` telling the agent to check off the selected item in `PLAN.md` instead of the named plan file, so the item stayed unchecked and was submitted again
 - Fixed Supervisor requests (goal review, approvals, `ask_supervisor`) failing with `the relay to the Supervisor on host <host> is not running` after this host's relay process exited. Sessions started the relay only at their own startup; a request to a Supervisor on another host now starts the configured relay again.
 - Fixed `app.message.followUp` (Alt+Enter) ignoring an open autocomplete menu and queuing the half-typed text. It now applies the selected suggestion like Enter: a completed command name is queued, and other completions are inserted without queuing (port of upstream 27157503e)

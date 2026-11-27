@@ -14,6 +14,18 @@ export const HTTP_IDLE_TIMEOUT_CHOICES = [
 const originalGlobalFetch = globalThis.fetch;
 let installedGlobalFetch: typeof globalThis.fetch | undefined;
 
+/** Bun's fetch extension: idle timeout in ms, or false to disable it. */
+type BunFetchInit = RequestInit & { timeout?: number | false };
+
+// Bun keeps its native fetch, which ignores undici's dispatcher and otherwise applies its own
+// fixed idle timeout of about five minutes. Apply the configured idle timeout through Bun's option.
+function createBunFetch(timeoutMs: number): typeof globalThis.fetch {
+	const timeout = timeoutMs === 0 ? false : timeoutMs;
+	const bunFetch = (input: Parameters<typeof fetch>[0], init?: BunFetchInit) =>
+		originalGlobalFetch(input, (init?.timeout === undefined ? { ...init, timeout } : init) as RequestInit);
+	return Object.assign(bunFetch, originalGlobalFetch) as typeof globalThis.fetch;
+}
+
 export function parseHttpIdleTimeoutMs(value: unknown): number | undefined {
 	if (typeof value === "string") {
 		const trimmed = value.trim();
@@ -100,7 +112,8 @@ export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TI
 			? globalThis.fetch === originalGlobalFetch
 			: globalThis.fetch === installedGlobalFetch;
 	if (shouldInstallGlobals) {
-		undici.install?.();
+		if (process.versions.bun) globalThis.fetch = createBunFetch(normalizedTimeoutMs);
+		else undici.install?.();
 		installedGlobalFetch = globalThis.fetch;
 	}
 }
