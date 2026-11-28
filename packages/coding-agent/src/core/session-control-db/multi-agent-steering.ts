@@ -26,6 +26,7 @@ export interface CommitMultiAgentSteeringMutationInput extends CommitMultiAgentL
 	body: string;
 	fileRefs?: AgentFileReference[];
 	fromAgentId: string;
+	fromUser?: boolean;
 	recipient: RuntimeMailboxAddress;
 	targetCheckpoint?: AgentMailboxMessage["targetCheckpoint"];
 	threadId?: string;
@@ -238,6 +239,7 @@ export function buildSteeringMailboxMessage(
 		createdAt: input.updatedAt,
 		fileRefs: input.fileRefs,
 		fromAgentId: input.fromAgentId,
+		...(input.fromUser ? { fromUser: true } : {}),
 		id: messageId,
 		kind: "steer",
 		status: "pending",

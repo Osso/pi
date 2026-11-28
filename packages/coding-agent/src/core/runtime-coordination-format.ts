@@ -11,6 +11,7 @@ const SHARED_CHANNEL_RECEIVE_GUIDANCE = [
 ].join("\n");
 
 export function formatRuntimeMailboxPrompt(message: RuntimeMailboxMessage, recipientSessionId: string): string {
+	if (message.fromUser) return message.body;
 	const senderSession = message.sender.sessionId || "unknown-session";
 	const senderAgent = message.sender.agentId || "main";
 	const body = message.body.trim() ? message.body : "No message body.";

@@ -142,6 +142,9 @@ export function validateMailboxPayload(data: unknown, context: string): void {
 	}
 	parseFileRefs(payload.fileRefs, context);
 	parseSteeringCheckpoint(payload.targetCheckpoint, context);
+	if (payload.fromUser !== undefined && payload.fromUser !== true) {
+		throw new Error(`Invalid persisted fromUser at ${context}: expected true`);
+	}
 }
 
 export function validatePersistedAgentPayload(data: Record<string, unknown>, context: string): void {

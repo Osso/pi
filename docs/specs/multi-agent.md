@@ -646,7 +646,8 @@ The [shared-channel contract](shared-channel.md) owns cross-host broadcasts; the
 - [x] Escape cancels the currently viewed active child-agent turn before falling back to main-thread
       cancellation or idle Escape behavior.
 - [x] While a direct child with a live transcript and steerable lifecycle is selected, ordinary editor text
-      routes to that child.
+      routes to that child. The child receives it as a user message holding only the typed text, not a coordination
+      envelope; RPC `steer_agent` does the same.
 - [x] `/model`, its selector, model cycling, and `/effort` target the currently viewed live session: the main
       session when main is viewed, or the viewed live spawned or attached child when a subagent is selected. They
       read that child's current model, scoped models, and thinking level, remain available after supervisor restart,

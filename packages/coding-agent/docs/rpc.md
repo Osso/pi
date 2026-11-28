@@ -1273,7 +1273,7 @@ Response `data.messages` holds the agent's transcript messages, in the same shap
 {"type": "steer_agent", "agentId": "agent_1", "message": "Also check the tests"}
 ```
 
-Delivers the message to an active agent before its next model call. Fails for an unknown or finished agent.
+Delivers the message to an active agent before its next model call, as text the user typed into that agent: the agent's transcript records a user message with `inputSource: "interactive"` and the message text only, as when the user types into a selected agent in the TUI. Fails for an unknown or finished agent.
 
 ### agent_updated (event)
 

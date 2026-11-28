@@ -22,7 +22,7 @@ interface ClaimedMailboxDelivery {
 	intercept: (message: RuntimeMailboxMessage) => Promise<boolean>;
 	onAccepted: (message: RuntimeMailboxMessage) => void;
 	steer?: (message: AgentMessage) => void;
-	prompt: (text: string, accept: (message?: AgentMessage) => void) => Promise<void>;
+	prompt: (text: string, source: InputSource, accept: (message?: AgentMessage) => void) => Promise<void>;
 }
 
 export async function deliverClaimedRuntimeMailboxMessages(delivery: ClaimedMailboxDelivery): Promise<boolean> {
@@ -43,13 +43,15 @@ export async function deliverClaimedRuntimeMailboxMessages(delivery: ClaimedMail
 		const prompt = promptMessages
 			.map((message) => formatRuntimeMailboxPrompt(message, delivery.recipientSessionId))
 			.join("\n\n");
+		// Text the user typed into this agent is user input; anything else is coordination.
+		const source = promptMessages.every((message) => message.fromUser) ? "interactive" : "extension";
 		if (delivery.steer) {
-			const message = createRuntimeMailboxUserMessage(prompt, "extension");
+			const message = createRuntimeMailboxUserMessage(prompt, source);
 			delivery.steer(message);
 			accept(promptMessages, message);
 			return true;
 		}
-		await delivery.prompt(prompt, (message) => accept(promptMessages, message));
+		await delivery.prompt(prompt, source, (message) => accept(promptMessages, message));
 		return false;
 	} finally {
 		const unconfirmed = messages.filter((message) => !accepted.has(message));

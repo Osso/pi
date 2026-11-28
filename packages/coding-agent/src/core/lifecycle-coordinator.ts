@@ -198,6 +198,7 @@ export class LifecycleCoordinator {
 			body: input.body,
 			fileRefs: input.fileRefs,
 			fromAgentId: input.fromAgentId,
+			fromUser: input.fromUser,
 			owner: identity.owner,
 			recipient: input.recipient,
 			requestedLifecycle: "steering_pending",

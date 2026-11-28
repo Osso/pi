@@ -42,6 +42,8 @@ export interface RuntimeMailboxMessage {
 	threadId?: string;
 	fileRefs?: AgentFileReference[];
 	targetCheckpoint?: "next_model_call" | "after_tool_result" | "when_waiting";
+	/** Steering the user typed into the selected agent; delivered as user input without the mailbox envelope. */
+	fromUser?: boolean;
 	storeRef: RuntimeMailboxStoreRef;
 	status: RuntimeMailboxMessageStatus;
 	createdAt: string;

@@ -61,6 +61,7 @@
 
 ### Changed
 
+- Text the user types into a selected sub-agent (the TUI agent view and RPC `steer_agent`) reaches the child as a user message (`inputSource: "interactive"`) holding only the typed text, instead of a `From: … agent: main` coordination envelope. The child's transcript and `get_agent_messages` show it as user input, and hiding coordination messages no longer hides it. The main agent's `steer_agent` tool still sends the envelope.
 - pi server session summaries' `agents` entries carry the sub-agent's `model` (`<provider>/<modelId>`), and the configured Supervisor session's summary has `supervisor: true`.
 - Until an eligible main session is named, each prompt carries a hidden reminder to call `set_session_name`; models that skipped the naming guideline left sessions unnamed.
 - `pi questions` no longer shows a Quit row below the list; Escape (or Ctrl+C) quits.

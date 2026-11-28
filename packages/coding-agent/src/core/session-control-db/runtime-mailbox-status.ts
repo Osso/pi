@@ -147,6 +147,7 @@ export function runtimeMailboxMessageFromCanonicalRow(
 		threadId: optionalStringField(message, "threadId", context),
 		fileRefs: parseFileRefs(message.fileRefs, context),
 		targetCheckpoint: parseSteeringCheckpoint(message.targetCheckpoint, context),
+		...(message.fromUser === true ? { fromUser: true } : {}),
 		storeRef: { messageId: row.message_id, sessionPath: row.session_path },
 		status: toRuntimeMailboxMessageStatus(requireStringField(message, "status", context)),
 		createdAt: requireStringField(message, "createdAt", context),

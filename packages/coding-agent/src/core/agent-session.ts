@@ -2819,12 +2819,12 @@ export class AgentSession {
 				this._recordDetachedToolCallCompletion(message);
 			},
 			steer: delivery.mode === "steer" ? (message) => this._steerAgent(message) : undefined,
-			prompt: async (prompt, accept) => {
+			prompt: async (prompt, source, accept) => {
 				if (delivery.mode !== "prompt") throw new Error("Mailbox prompt delivery requires the turn-start lock");
 				delivery.releaseMailboxDrain();
 				await this._promptTurn(
 					prompt,
-					{ expandPromptTemplates: false, source: "extension", acceptRuntimeMailbox: accept },
+					{ expandPromptTemplates: false, source, acceptRuntimeMailbox: accept },
 					delivery.releaseTurnStart,
 				);
 				this._completeRuntimeMailboxSteeringTurn(this.messages);

@@ -206,6 +206,7 @@ export interface AgentSteeringRequest {
 	message: string;
 	fileRefs?: AgentFileReference[];
 	targetCheckpoint?: SteeringCheckpoint;
+	fromUser?: boolean;
 }
 
 export type AgentSteeringRequestResult =
@@ -225,7 +226,8 @@ export function requestInteractiveAgentSteering(
 ): { ok: true } | { error: string; ok: false } {
 	const steered = requestAgentSteering(
 		store,
-		{ agentId, message, targetCheckpoint: "next_model_call" },
+		// The user typed this into the selected agent: the child receives it as user input.
+		{ agentId, message, targetCheckpoint: "next_model_call", fromUser: true },
 		binding,
 		runtimeHandles,
 	);
@@ -287,6 +289,7 @@ export function requestAgentSteering(
 		body: params.message,
 		fileRefs: params.fileRefs,
 		fromAgentId: senderId,
+		fromUser: params.fromUser,
 		ownership,
 		recipient: { agentId: current.id, sessionId: targetSessionId },
 		targetCheckpoint: params.targetCheckpoint as SteeringCheckpoint | undefined,

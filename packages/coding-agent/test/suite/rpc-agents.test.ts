@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
 import type { AgentSnapshot } from "../../src/core/multi-agent-store.ts";
@@ -43,10 +44,19 @@ describe("agents over RPC", () => {
 
 			const read = await agent.send({ type: "get_agent_messages", agentId: childId });
 			expect(read).toMatchObject({ success: true, command: "get_agent_messages" });
-			const transcript = JSON.stringify((read as { data: { messages: unknown[] } }).data.messages);
+			const messages = (read as { data: { messages: AgentMessage[] } }).data.messages;
+			const transcript = JSON.stringify(messages);
 			expect(transcript).toContain("Greet the user");
 			expect(transcript).toContain("Hello from the helper");
 			expect(transcript).toContain("Goodbye from the helper");
+			// 2026-11-28: the user's text arrived as a "From: main" coordination envelope; it is user input.
+			const steering = messages.filter(
+				(message) => message.role === "user" && JSON.stringify(message.content).includes("Also say goodbye"),
+			);
+			expect(steering).toMatchObject([
+				{ role: "user", inputSource: "interactive", content: [{ type: "text", text: "Also say goodbye" }] },
+			]);
+			expect(JSON.stringify(steeredRequest.messages)).not.toContain("Message:\nAlso say goodbye");
 
 			const unknown = await agent.send({ type: "get_agent_messages", agentId: "agent_missing" });
 			expect(unknown).toMatchObject({ success: false, error: "Unknown agent: agent_missing" });

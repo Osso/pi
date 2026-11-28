@@ -143,12 +143,15 @@ export interface AgentMailboxMessage {
 	body?: string;
 	fileRefs?: AgentFileReference[];
 	targetCheckpoint?: SteeringCheckpoint;
+	/** Steering the user typed into the selected agent: the child receives the body as user input, not as a coordination envelope. */
+	fromUser?: boolean;
 	error?: string;
 }
 
 export interface SendSteeringInput {
 	fromAgentId: string;
 	body: string;
+	fromUser?: boolean;
 	targetCheckpoint?: SteeringCheckpoint;
 	threadId?: string;
 	fileRefs?: AgentFileReference[];

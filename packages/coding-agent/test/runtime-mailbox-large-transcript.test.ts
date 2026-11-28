@@ -102,7 +102,7 @@ describe("runtime mailbox delivery with a large recipient transcript", () => {
 			sessionManager,
 			intercept: async () => false,
 			onAccepted: () => {},
-			prompt: (text, accept) =>
+			prompt: (text, _source, accept) =>
 				prompt(() => accept({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() })),
 		});
 	}
