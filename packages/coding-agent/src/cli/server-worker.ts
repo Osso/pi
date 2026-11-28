@@ -10,6 +10,7 @@ import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
 import type { ServerSessionSummary, Worker } from "./server-command.ts";
 import { workerLaunchPrefix } from "./server-launch.ts";
+import { forgetOwnedSession } from "./server-restore.ts";
 import { readActiveSessionAgents } from "./server-session-agents.ts";
 
 /** The sessions `pi -r` offers (indexed, not archived, not a sub-agent or resident, with messages), by id. */
@@ -219,6 +220,16 @@ export function startWorker(cwd: string, resumePath?: string, name?: string): Wo
 		worker.pending.clear();
 	});
 	return worker;
+}
+
+/** Releases a worker and closes its stdin, so it quits as `stop_session` asks; resolves when it has exited. */
+export async function endWorker(worker: Worker, workers: Map<string, Worker>): Promise<void> {
+	workers.delete(worker.sessionId);
+	forgetOwnedSession(worker.sessionId);
+	if (worker.child.exitCode !== null || worker.child.signalCode !== null) return;
+	const exited = new Promise<void>((resolve) => worker.child.once("exit", () => resolve()));
+	worker.child.stdin?.end();
+	await exited;
 }
 
 export function sessionPathForId(sessionId: string): string | undefined {

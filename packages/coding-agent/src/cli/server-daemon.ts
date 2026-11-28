@@ -16,6 +16,7 @@ import {
 	type Worker,
 } from "./server-command.ts";
 import { type HubLink, ServerHub } from "./server-hub.ts";
+import { createLinkRequestHandler, createLocalHubRequest, LinkRequester } from "./server-hub-requests.ts";
 import { removeStaleSocket } from "./server-launch.ts";
 import { questionUpdates } from "./server-question-utils.ts";
 import { startLinkRelay } from "./server-relay.ts";
@@ -160,6 +161,7 @@ function acceptConnection(socket: Socket, state: ServerState, clients: Set<Clien
 	clients.add(client);
 	let link: HubLink | undefined;
 	let relay: ReturnType<typeof startLinkRelay> | undefined;
+	let linkRequests: ReturnType<typeof createLinkRequestHandler> | undefined;
 	const releaseProtocolClient = () => {
 		clients.delete(client);
 		if (client.hubClient) hub?.removeClient(client.hubClient);
@@ -167,12 +169,14 @@ function acceptConnection(socket: Socket, state: ServerState, clients: Set<Clien
 	};
 	const onFrame = (frame: Record<string, unknown>) => {
 		if (link && frame.type === "relay") return relay?.receive(frame);
+		if (link && frame.type === "link_request") return linkRequests?.receive(frame);
 		if (link) return hub?.accept(link, frame);
 		if (frame.type !== "link_hello") return void handleCommand(frame, client, state);
 		link = registerLink(frame, send, hub);
 		if (!link) return void socket.end();
 		releaseProtocolClient();
 		relay = startLinkRelay("hub", link.hostId, send);
+		linkRequests = createLinkRequestHandler(link, state);
 	};
 	readFrames(socket, onFrame, () =>
 		send({ type: "response", success: false, error: { code: "invalid_json", message: "Invalid JSON frame" } }),
@@ -180,13 +184,19 @@ function acceptConnection(socket: Socket, state: ServerState, clients: Set<Clien
 	socket.on("error", (error) => console.error(`pi server connection: ${errorMessage(error)}`));
 	socket.on("close", () => {
 		relay?.stop();
+		linkRequests?.close();
 		if (link) hub?.disconnect(link);
 		else releaseProtocolClient();
 	});
 }
 
 /** On a spoke: one local client per hub connection, carried over the outbound link. */
-function startHubLink(command: string[], state: ServerState, clients: Set<Client>): () => void {
+function startHubLink(
+	command: string[],
+	state: ServerState,
+	clients: Set<Client>,
+	requester: LinkRequester,
+): () => void {
 	let relay: ReturnType<typeof startLinkRelay> | undefined;
 	return startSpokeLink<Client>(
 		command,
@@ -211,11 +221,13 @@ function startHubLink(command: string[], state: ServerState, clients: Set<Client
 			opened: (hubHostId, write) => {
 				relay?.stop();
 				relay = startLinkRelay("spoke", hubHostId, write);
+				requester.open(write);
 			},
-			linkFrame: (frame) => relay?.receive(frame),
+			linkFrame: (frame) => (frame.type === "link_reply" ? requester.receive(frame) : relay?.receive(frame)),
 			closed: () => {
 				relay?.stop();
 				relay = undefined;
+				requester.close();
 			},
 		},
 	);
@@ -258,6 +270,8 @@ export async function runServer(): Promise<void> {
 		publishUpdates: createUpdatePublisher(workers, clients, revisions),
 		hub,
 	};
+	const requester = hubName && !hub ? new LinkRequester() : undefined;
+	state.hubRequest = hub ? createLocalHubRequest(state) : requester?.request;
 	hub?.addListener((frame) => {
 		const scope = hubEventScope(frame);
 		if (scope) broadcast(clients, scope, [frame]);
@@ -278,8 +292,8 @@ export async function runServer(): Promise<void> {
 		console.error(`pi server: reopening owned sessions failed: ${errorMessage(error)}`),
 	);
 	const stopHubLink =
-		hubName && !hub
-			? startHubLink(serverSettings?.hubCommand ?? defaultHubCommand(hubName), state, clients)
+		hubName && requester
+			? startHubLink(serverSettings?.hubCommand ?? defaultHubCommand(hubName), state, clients, requester)
 			: undefined;
 	const close = () => {
 		stopHubLink?.();

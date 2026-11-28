@@ -6,14 +6,24 @@ import { getControlDbPath } from "../core/session-control-db.ts";
 import { deleteSessionTree } from "../core/session-delete.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
 import type { HubClient, ServerHub } from "./server-hub.ts";
+import type { HubRequest } from "./server-hub-requests.ts";
 import { handleListDirectory } from "./server-list-directory.ts";
+import { handleMoveSession } from "./server-move-source.ts";
+import { handleMoveSessionReceive } from "./server-move-target.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
 import { handleArchiveSession, handleRenameSession } from "./server-session-admin.ts";
 import type { ServerSessionAgent } from "./server-session-agents.ts";
 import { errorMessage, serverHostId } from "./server-wire.ts";
-import { rpcCommand, sessionPathForId, sessionSummaries, startWorker, writeWorkerLine } from "./server-worker.ts";
+import {
+	endWorker,
+	rpcCommand,
+	sessionPathForId,
+	sessionSummaries,
+	startWorker,
+	writeWorkerLine,
+} from "./server-worker.ts";
 
 type RpcCommandResponse = Extract<RpcResponse, { command: "get_state" }>;
 
@@ -91,6 +101,8 @@ export type ServerState = {
 	revisions: RevisionCounters;
 	publishUpdates: () => void;
 	hub?: ServerHub;
+	/** Sends a frame through the hub to another machine; absent on a server without `server.hub`. */
+	hubRequest?: HubRequest;
 };
 
 export type CommandContext = ServerState & {
@@ -262,13 +274,7 @@ async function handleStopSession({ frame, workers, respond, fail }: CommandConte
 	const running = sessionSummaries(workers, { includeToolSessions: true }).find(
 		(session) => session.sessionId === worker.sessionId,
 	);
-	workers.delete(worker.sessionId);
-	forgetOwnedSession(worker.sessionId);
-	if (worker.child.exitCode === null && worker.child.signalCode === null) {
-		const exited = new Promise<void>((resolve) => worker.child.once("exit", () => resolve()));
-		worker.child.stdin?.end();
-		await exited;
-	}
+	await endWorker(worker, workers);
 	const ended = sessionSummaries(workers).find((session) => session.sessionId === worker.sessionId);
 	if (ended) return respond({ session: ended });
 	// A session with no persisted transcript leaves the directory when its worker exits:
@@ -434,6 +440,8 @@ const commandHandlers: Record<string, CommandHandler> = {
 	answer_question: handleAnswerQuestion,
 	list_machines: handleListMachines,
 	list_directory: handleListDirectory,
+	move_session: handleMoveSession,
+	move_session_receive: handleMoveSessionReceive,
 };
 
 /** Runs one client frame: forwards it to a spoke when its hostId names one, otherwise handles it here. */

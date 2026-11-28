@@ -10,7 +10,7 @@ export type SpokeLinkHandlers<C> = {
 	handle: (frame: Frame, client: C) => void;
 	/** The hub accepted the link: `send` writes frames that belong to no client (relay traffic). */
 	opened: (hubHostId: string, send: (frame: Frame) => void) => void;
-	/** A frame for no client: relay traffic from the hub. */
+	/** A frame for no client: relay traffic, or the reply to a `link_request`, from the hub. */
 	linkFrame: (frame: Frame) => void;
 	closed: () => void;
 };
@@ -56,7 +56,7 @@ export function startSpokeLink<C>(command: string[], hello: Frame, handlers: Spo
 			if (body.type === "link_hello_ack") {
 				attempt = 0;
 				handlers.opened(String(body.hostId), write);
-			} else if (body.type === "relay") handlers.linkFrame(body);
+			} else if (body.type === "relay" || body.type === "link_reply") handlers.linkFrame(body);
 			else if (body.type === "link_hello_rejected") {
 				console.error(`pi server link: hub refused this host: ${JSON.stringify(body.error)}`);
 				current.kill("SIGTERM");
