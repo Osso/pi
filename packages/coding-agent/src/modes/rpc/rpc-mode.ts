@@ -38,6 +38,7 @@ import { handleRpcInfoCommand, isRpcInfoCommand } from "./rpc-info.ts";
 import { readRpcInputFromStartup } from "./rpc-input.ts";
 import { rpcMessages } from "./rpc-messages.ts";
 import { selectApprovalPreset, selectSandboxProfile } from "./rpc-selectors.ts";
+import { findMissingModel, type MissingModel, readModelError, readRpcSessionState } from "./rpc-session-state.ts";
 import { listRpcSessions } from "./rpc-sessions.ts";
 import { handleRpcTreeCommand, isRpcTreeCommand } from "./rpc-tree.ts";
 import type {
@@ -47,7 +48,6 @@ import type {
 	RpcExtensionUIResponse,
 	RpcExtensionUIUpdate,
 	RpcResponse,
-	RpcSessionState,
 	RpcSlashCommand,
 } from "./rpc-types.ts";
 
@@ -69,6 +69,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 	let session = runtimeHost.session;
 	let unsubscribe: (() => void) | undefined;
 	let unsubscribeBackpressure: (() => void) | undefined;
+	let missingModel: MissingModel | undefined;
 
 	const output = (obj: RpcResponse | RpcExtensionUIRequest | object) => {
 		writeRawStdout(serializeJsonLine(obj));
@@ -323,6 +324,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 
 	const rebindSession = async (): Promise<void> => {
 		session = runtimeHost.session;
+		missingModel = findMissingModel(session, runtimeHost.modelFallbackMessage);
 		writeDiagnosticsToStderr(takeUnreportedDiagnostics(runtimeHost)); // stderr: stdout carries the RPC protocol
 		// Subscribe before binding so events emitted by session_start handlers reach the client.
 		unsubscribe?.();
@@ -416,6 +418,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 				if (behavior !== undefined && behavior !== "steer" && behavior !== "followUp") {
 					return error(id, "prompt", `Invalid streamingBehavior: ${behavior}`);
 				}
+				const modelError = readModelError(session, missingModel);
+				if (modelError) return error(id, "prompt", modelError);
 				// Start prompt handling immediately, but emit the authoritative response only after
 				// prompt preflight succeeds. Queued and immediately handled prompts also count as success.
 				let preflightSucceeded = false;
@@ -477,24 +481,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 			// State
 			// =================================================================
 
-			case "get_state": {
-				const state: RpcSessionState = {
-					model: session.model,
-					thinkingLevel: session.thinkingLevel,
-					isStreaming: session.isStreaming,
-					isCompacting: session.isCompacting,
-					steeringMode: session.steeringMode,
-					followUpMode: session.followUpMode,
-					sessionFile: session.sessionFile,
-					sessionId: session.sessionId,
-					sessionName: session.sessionName,
-					autoCompactionEnabled: session.autoCompactionEnabled,
-					messageCount: session.messages.length,
-					pendingMessageCount: session.pendingMessageCount,
-					extensionStatuses: Object.fromEntries(extensionStatuses),
-				};
-				return success(id, "get_state", state);
-			}
+			case "get_state":
+				return success(id, "get_state", readRpcSessionState(session, missingModel, extensionStatuses));
 
 			// =================================================================
 			// Model

@@ -1221,7 +1221,7 @@ export async function main(args: string[], options?: MainOptions) {
 			created.session.sessionManager.setSessionThinkingLevel(created.session.thinkingLevel);
 		}
 		// Why a replacement session (/resume, /fork, /new) has no model; every mode reports diagnostics. Startup reports
-		// it below: interactive mode shows it, the other modes exit with it.
+		// it below: interactive mode shows it, RPC mode reports it to its client, print and JSON modes exit with it.
 		if (created.modelFallbackMessage && !isInitialRuntime) {
 			diagnostics.push({ type: "warning", message: created.modelFallbackMessage });
 		}
@@ -1307,7 +1307,8 @@ export async function main(args: string[], options?: MainOptions) {
 	time("createAgentSession");
 
 	// Set exactly when no model was resolved: `session.model` is then the agent's "unknown" placeholder, not undefined.
-	if (appMode !== "interactive" && modelFallbackMessage) {
+	// An RPC worker starts anyway, so its client can select a model; `get_state` and `prompt` report this message.
+	if (appMode !== "interactive" && appMode !== "rpc" && modelFallbackMessage) {
 		console.error(chalk.red(modelFallbackMessage));
 		process.exit(1);
 	}

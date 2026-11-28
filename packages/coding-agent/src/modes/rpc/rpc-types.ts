@@ -159,6 +159,8 @@ export interface RpcSlashCommand {
 
 export interface RpcSessionState {
 	model?: Model<Api>;
+	/** Why the session has no model, e.g. "Could not restore model x/y: …"; `prompt` fails with it until `set_model` */
+	modelError?: string;
 	thinkingLevel: ThinkingLevel;
 	isStreaming: boolean;
 	isCompacting: boolean;

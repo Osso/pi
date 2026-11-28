@@ -232,7 +232,7 @@ Response:
 }
 ```
 
-The `model` field is a full [Model](#model) object or `null`. The `sessionName` field is the display name set via `set_session_name`, or omitted if not set. `extensionStatuses` holds the current footer statuses extensions set with `setStatus` (goal, mission, bwrap, ...), so a client that connects after they were set can show them; later changes arrive as `setStatus` requests. In a git repository the `pull-request` status is the branch's pull request as plain text, `<url> <state> ✓ <passed> ○ <running> ✗ <failed>` (state `open`, `closed` or `merged`); it is absent when the branch has none or `github` cannot read it.
+The `model` field is a full [Model](#model) object, or absent when the session has no model. Then `modelError` says why, for example `"Could not restore model openai/gpt-4o: it is not in the model registry. Select a model."` for a resumed session whose model is not available (the worker starts anyway, where print and JSON modes exit). Until `set_model` (or `cycle_model`) selects a model, `prompt` fails with the same message. The `sessionName` field is the display name set via `set_session_name`, or omitted if not set. `extensionStatuses` holds the current footer statuses extensions set with `setStatus` (goal, mission, bwrap, ...), so a client that connects after they were set can show them; later changes arrive as `setStatus` requests. In a git repository the `pull-request` status is the branch's pull request as plain text, `<url> <state> ✓ <passed> ○ <running> ✗ <failed>` (state `open`, `closed` or `merged`); it is absent when the branch has none or `github` cannot read it.
 
 #### get_messages
 
