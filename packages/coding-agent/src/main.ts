@@ -466,7 +466,10 @@ async function createSessionManager(
 		}
 	}
 
-	return SessionManager.create(cwd, sessionDir, { id: parsed.sessionId });
+	const subagent = parsed.subagentOf
+		? { parentSession: parsed.subagentOf, isSubagent: true, subagentName: parsed.name }
+		: undefined;
+	return SessionManager.create(cwd, sessionDir, { id: parsed.sessionId, ...subagent });
 }
 
 function buildSessionOptions(

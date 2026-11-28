@@ -5,6 +5,7 @@ import { isResidentSession } from "../core/resident-session.ts";
 import type { SessionMetadata } from "../core/session-control-db/types.ts";
 import { getControlDbPath, listResumeSessionMetadata } from "../core/session-control-db.ts";
 import { listSessions } from "../core/session-directory.ts";
+import type { SessionDirectoryEntry } from "../core/session-health.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
@@ -27,32 +28,19 @@ function supervisorSessionId(): string | undefined {
 	return settings.getMergedSettings().supervisor?.sessionId;
 }
 
-/**
- * The sessions `pi -r` offers, plus every session that runs now; unnamed ones carry their first message.
- * A session that is not ended carries its non-terminal sub-agents, when it has any. Remote tool sessions
- * (`start_session` with `toolSession`) are left out unless `includeToolSessions`.
- */
-export function sessionSummaries(
-	workers: Map<string, Worker>,
-	options: { includeToolSessions?: boolean } = {},
+/** Builds the summaries of directory entries: their owning worker, first message, and active sub-agents. */
+function summarizeEntries(
+	controlDbPath: string,
+	entries: SessionDirectoryEntry[],
+	owned: Map<string, Worker>,
+	resumable: Map<string, SessionMetadata>,
 ): ServerSessionSummary[] {
-	const owned = new Map([...workers.values()].map((worker) => [worker.sessionId, worker] as const));
-	const hidden = new Set(
-		options.includeToolSessions ? [] : [...owned.values()].filter((w) => w.toolSession).map((w) => w.sessionId),
-	);
-	const controlDbPath = getControlDbPath();
-	const resumable = resumableSessions(controlDbPath);
 	const supervisorId = supervisorSessionId();
-	const listed = listSessions(controlDbPath, { includeEnded: true }).filter(
-		(entry) =>
-			!hidden.has(entry.sessionId) &&
-			(owned.has(entry.sessionId) || entry.status !== "ended" || resumable.has(entry.sessionId)),
-	);
 	const agents = readActiveSessionAgents(
 		controlDbPath,
-		listed.filter((entry) => entry.status !== "ended").map((entry) => entry.sessionPath),
+		entries.filter((entry) => entry.status !== "ended").map((entry) => entry.sessionPath),
 	);
-	return listed.map((entry) => {
+	return entries.map((entry) => {
 		const worker = owned.get(entry.sessionId);
 		const firstMessage = resumable.get(entry.sessionId)?.firstMessage;
 		const sessionAgents = entry.status === "ended" ? undefined : agents.get(entry.sessionPath);
@@ -74,6 +62,37 @@ export function sessionSummaries(
 			...(entry.sessionId === supervisorId ? { supervisor: true as const } : {}),
 		};
 	});
+}
+
+function workersBySessionId(workers: Map<string, Worker>): Map<string, Worker> {
+	return new Map([...workers.values()].map((worker) => [worker.sessionId, worker] as const));
+}
+
+/**
+ * The sessions `pi -r` offers, plus every main session that runs now; unnamed ones carry their first message.
+ * A session that is not ended carries its non-terminal sub-agents, when it has any. Remote tool sessions
+ * (`start_session` with `toolSession`) and sub-agent sessions (`start_session` with `parent`) are left out.
+ */
+export function sessionSummaries(workers: Map<string, Worker>): ServerSessionSummary[] {
+	const owned = workersBySessionId(workers);
+	const controlDbPath = getControlDbPath();
+	const resumable = resumableSessions(controlDbPath);
+	const listed = listSessions(controlDbPath, { includeEnded: true }).filter(
+		(entry) =>
+			!owned.get(entry.sessionId)?.toolSession &&
+			(owned.has(entry.sessionId) || entry.status !== "ended" || resumable.has(entry.sessionId)),
+	);
+	return summarizeEntries(controlDbPath, listed, owned, resumable);
+}
+
+/** One non-archived session by ID, including the tool and sub-agent sessions that `sessionSummaries` leaves out. */
+export function sessionSummaryForId(workers: Map<string, Worker>, sessionId: string): ServerSessionSummary | undefined {
+	const controlDbPath = getControlDbPath();
+	const entry = listSessions(controlDbPath, { includeEnded: true, includeSubagents: true }).find(
+		(session) => session.sessionId === sessionId,
+	);
+	if (!entry) return undefined;
+	return summarizeEntries(controlDbPath, [entry], workersBySessionId(workers), resumableSessions(controlDbPath))[0];
 }
 
 /** Commands answered only when an extension command they run finishes, which can wait on a person in a dialog. */
@@ -175,10 +194,19 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 	}
 }
 
-export function startWorker(cwd: string, resumePath?: string, name?: string): Worker {
+/**
+ * Starts an RPC worker: a new session in `cwd`, or `resumePath` reopened. `subagentOf` makes the new session a
+ * sub-agent with that parent reference (see `remoteParentRef`).
+ */
+export function startWorker(
+	cwd: string,
+	options: { resumePath?: string; name?: string; subagentOf?: string } = {},
+): Worker {
+	const { resumePath, name, subagentOf } = options;
 	const args = [...workerLaunchPrefix(), "--mode", "rpc"];
 	if (resumePath) args.push("--session", resumePath);
 	if (name) args.push("--name", name);
+	if (subagentOf) args.push("--subagent-of", subagentOf);
 	const child = spawn(process.execPath, args, { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
 	const worker: Worker = {
 		child,
@@ -230,9 +258,4 @@ export async function endWorker(worker: Worker, workers: Map<string, Worker>): P
 	const exited = new Promise<void>((resolve) => worker.child.once("exit", () => resolve()));
 	worker.child.stdin?.end();
 	await exited;
-}
-
-export function sessionPathForId(sessionId: string): string | undefined {
-	return listSessions(getControlDbPath(), { includeEnded: true }).find((session) => session.sessionId === sessionId)
-		?.sessionPath;
 }

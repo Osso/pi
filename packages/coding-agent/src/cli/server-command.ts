@@ -24,8 +24,8 @@ import { errorMessage, serverHostId } from "./server-wire.ts";
 import {
 	endWorker,
 	rpcCommand,
-	sessionPathForId,
 	sessionSummaries,
+	sessionSummaryForId,
 	startWorker,
 	writeWorkerLine,
 } from "./server-worker.ts";
@@ -153,7 +153,7 @@ async function handleListSessions({ frame, client, workers, revisions, publishUp
 	return respond({ sessions: visibleSessions, revision: revisions.sessions });
 }
 
-type SessionStartRequest = { cwd: string; resumeSessionId?: string; resumePath?: string };
+type SessionStartRequest = { cwd: string; resumeSessionId?: string; resumePath?: string; subagentOf?: string };
 
 function isDirectory(path: string): boolean {
 	try {
@@ -178,27 +178,58 @@ function validateSessionStart(
 		fail("invalid_cwd", `cwd is not a directory on this machine: ${cwd}`);
 		return undefined;
 	}
-	if (frame.resumeSessionId !== undefined && typeof frame.resumeSessionId !== "string") {
+	const subagentOf = remoteParentRef(frame.parent);
+	if (subagentOf === null) {
+		fail("invalid_request", "parent must be { hostId, sessionId, agentId } with non-empty strings without '/'");
+		return undefined;
+	}
+	if (frame.resumeSessionId === undefined) return { cwd, subagentOf };
+	if (subagentOf !== undefined) {
+		fail("invalid_request", "parent applies only to a new session; a resumed session keeps its own");
+		return undefined;
+	}
+	const resume = validateResume(frame.resumeSessionId, workers, fail);
+	return resume && { cwd, ...resume };
+}
+
+/**
+ * The parent reference of a sub-agent session whose parent agent runs on another machine (`start_session` `parent`),
+ * stored as its `parent_session_path`: `pi-host://<hostId>/<sessionId>/<agentId>`. Undefined without a parent,
+ * null when `parent` is malformed.
+ */
+function remoteParentRef(parent: unknown): string | undefined | null {
+	if (parent === undefined) return undefined;
+	if (!parent || typeof parent !== "object") return null;
+	const { hostId, sessionId, agentId } = parent as Record<string, unknown>;
+	const parts = [hostId, sessionId, agentId];
+	if (!parts.every((part) => typeof part === "string" && part !== "" && !part.includes("/"))) return null;
+	return `pi-host://${parts.join("/")}`;
+}
+
+/** An ended session to reopen, main or sub-agent. */
+function validateResume(
+	resumeSessionId: unknown,
+	workers: Map<string, Worker>,
+	fail: CommandContext["fail"],
+): { resumeSessionId: string; resumePath: string } | undefined {
+	if (typeof resumeSessionId !== "string") {
 		fail("invalid_request", "resumeSessionId must be a string");
 		return undefined;
 	}
-	const resumeSessionId = typeof frame.resumeSessionId === "string" ? frame.resumeSessionId : undefined;
-	if (resumeSessionId === undefined) return { cwd };
 	if (workers.has(resumeSessionId)) {
 		fail("already_running", "Session is already managed by this server");
 		return undefined;
 	}
-	const resumePath = sessionPathForId(resumeSessionId);
-	if (!resumePath) {
+	const existing = sessionSummaryForId(workers, resumeSessionId);
+	if (!existing?.sessionPath) {
 		fail("not_found", "Saved session was not found");
 		return undefined;
 	}
-	const existing = sessionSummaries(workers).find((session) => session.sessionId === resumeSessionId);
-	if (existing?.status !== "ended") {
+	if (existing.status !== "ended") {
 		fail("already_running", "Session has a live writer");
 		return undefined;
 	}
-	return { cwd, resumeSessionId, resumePath };
+	return { resumeSessionId, resumePath: existing.sessionPath };
 }
 
 async function registerStartedWorker(
@@ -243,11 +274,10 @@ async function handleStartSession({ frame, workers, respond, fail }: CommandCont
 	const request = validateSessionStart(frame, workers, fail);
 	if (!request) return;
 	const name = typeof frame.name === "string" ? frame.name : undefined;
-	const worker = startWorker(request.cwd, request.resumePath, name);
+	const worker = startWorker(request.cwd, { resumePath: request.resumePath, name, subagentOf: request.subagentOf });
 	worker.toolSession = frame.toolSession === true;
 	const sessionId = await registerStartedWorker(worker, workers, request.resumeSessionId);
-	const summaries = sessionSummaries(workers, { includeToolSessions: true });
-	return respond({ session: summaries.find((session) => session.sessionId === sessionId) });
+	return respond({ session: sessionSummaryForId(workers, sessionId) });
 }
 
 /**
@@ -259,11 +289,10 @@ export async function restoreOwnedSessions(workers: Map<string, Worker>): Promis
 		// A client may have reopened it while an earlier one was restoring.
 		if (workers.has(sessionId)) continue;
 		try {
-			const resumePath = sessionPathForId(sessionId);
-			if (!resumePath) throw new Error("it is not in the session directory");
-			const listed = sessionSummaries(workers).find((session) => session.sessionId === sessionId);
-			if (listed && listed.status !== "ended") throw new Error("it has a live writer");
-			await registerStartedWorker(startWorker(cwd, resumePath), workers, sessionId);
+			const saved = sessionSummaryForId(workers, sessionId);
+			if (!saved?.sessionPath) throw new Error("it is not in the session directory");
+			if (saved.status !== "ended") throw new Error("it has a live writer");
+			await registerStartedWorker(startWorker(cwd, { resumePath: saved.sessionPath }), workers, sessionId);
 		} catch (error) {
 			if (!workers.has(sessionId)) forgetOwnedSession(sessionId);
 			console.error(`pi server: not reopening session ${sessionId}: ${errorMessage(error)}`);
@@ -276,11 +305,9 @@ async function handleStopSession({ frame, workers, respond, fail }: CommandConte
 	if (!worker) return fail("not_managed", "Session is not owned by this server");
 	if (frame.runtimeInstanceId !== worker.runtimeInstanceId)
 		return fail("stale_runtime", "Runtime instance ID does not match");
-	const running = sessionSummaries(workers, { includeToolSessions: true }).find(
-		(session) => session.sessionId === worker.sessionId,
-	);
+	const running = sessionSummaryForId(workers, worker.sessionId);
 	await endWorker(worker, workers);
-	const ended = sessionSummaries(workers).find((session) => session.sessionId === worker.sessionId);
+	const ended = sessionSummaryForId(workers, worker.sessionId);
 	if (ended) return respond({ session: ended });
 	// A session with no persisted transcript leaves the directory when its worker exits:
 	// report its last directory entry, now ended and no longer owned.
@@ -303,7 +330,7 @@ async function handleDeleteSession({ frame, workers, publishUpdates, respond, fa
 async function handleAttachSession({ frame, client, workers, respond, fail }: CommandContext): Promise<void> {
 	const worker = workers.get(String(frame.sessionId));
 	if (!worker) {
-		const session = sessionSummaries(workers).find((entry) => entry.sessionId === frame.sessionId);
+		const session = sessionSummaryForId(workers, String(frame.sessionId));
 		if (session?.status === "ended") return fail("not_running", "Session is not running");
 		return fail("not_attachable", "Session is not an RPC worker owned by this server");
 	}
@@ -339,9 +366,7 @@ async function handleAttachSession({ frame, client, workers, respond, fail }: Co
 	}
 	attachment.events = [];
 	return respond({
-		session: sessionSummaries(workers, { includeToolSessions: true }).find(
-			(session) => session.sessionId === worker.sessionId,
-		),
+		session: sessionSummaryForId(workers, worker.sessionId),
 		runtimeInstanceId: worker.runtimeInstanceId,
 		firstSequence,
 		mode: frame.mode,

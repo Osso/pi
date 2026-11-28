@@ -1,6 +1,7 @@
 import { isPiRuntimeProcessAlive } from "./runtime-process.ts";
 import {
 	listActiveMainSessionMetadata,
+	listActiveSessionMetadata,
 	listRuntimeMailboxListeners,
 	listSessionHealth,
 	retireRuntimeMailboxListener,
@@ -21,6 +22,8 @@ import {
 export interface SessionDirectoryOptions {
 	now?: () => Date;
 	includeEnded?: boolean;
+	/** Also list sub-agent sessions; this reads every session row, not only the main-session index. */
+	includeSubagents?: boolean;
 	isRuntimeProcessAlive?: (pid: number) => boolean;
 }
 
@@ -195,7 +198,11 @@ function toDirectoryEntry(metadata: SessionMetadata, health: SessionHealthRecord
 export function listSessions(controlDbPath: string, options: SessionDirectoryOptions = {}): SessionDirectoryEntry[] {
 	const now = resolveNow(options);
 	const nowIso = now.toISOString();
-	const metadata = newestMetadataBySessionId(listActiveMainSessionMetadata(controlDbPath));
+	const metadata = newestMetadataBySessionId(
+		options.includeSubagents
+			? listActiveSessionMetadata(controlDbPath)
+			: listActiveMainSessionMetadata(controlDbPath),
+	);
 	const healthMap = healthBySessionId(controlDbPath);
 	const isRuntimeProcessAlive = options.isRuntimeProcessAlive ?? isPiRuntimeProcessAlive;
 	const bindings = reconcileCurrentMainSessionBindings(controlDbPath, now, isRuntimeProcessAlive);

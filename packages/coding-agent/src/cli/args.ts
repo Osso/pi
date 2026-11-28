@@ -24,6 +24,8 @@ export interface Args {
 	version?: boolean;
 	mode?: Mode;
 	name?: string;
+	/** Parent reference of a new sub-agent session (its header `parentSession`), set by `pi server` for remote children. */
+	subagentOf?: string;
 	noSession?: boolean;
 	noSupervisor?: boolean;
 	session?: string;
@@ -144,6 +146,8 @@ export function parseArgs(args: string[]): Args {
 			} else {
 				result.diagnostics.push({ type: "error", message: "--name requires a value" });
 			}
+		} else if (arg === "--subagent-of" && i + 1 < args.length) {
+			result.subagentOf = consumeNext();
 		} else if (ephemeralSessionFlag !== undefined) {
 			result[ephemeralSessionFlag] = true;
 		} else if (arg === "--session" && i + 1 < args.length) {
@@ -444,6 +448,7 @@ ${chalk.bold("Options:")}
   --no-session                   Don't save session (ephemeral)
   --no-supervisor                Standalone worker; requires --no-session; no orchestration or Supervisor
   --name, -n <name>              Set session display name
+  --subagent-of <ref>            Start the new session as a sub-agent of <ref>, hidden from -r (used by pi server)
   --models <patterns>            Comma-separated model patterns for Ctrl+P cycling
                                  Supports globs (anthropic/*, *sonnet*) and fuzzy matching
   --no-tools, -nt                Disable all tools by default (built-in and extension)

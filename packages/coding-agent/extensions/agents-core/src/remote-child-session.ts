@@ -151,12 +151,21 @@ function describeParentAddress(ctx: ExtensionContext): string {
 	return `[You are a sub-agent of session ${sessionId} on host ${host}. Your final reply is returned to it. To message it before then, use send_agent_message with toAgentId "main", toSessionId "${sessionId}", toHost "${host}".]`;
 }
 
-/** Starts the child as a pi server worker on `host` in the agent's cwd, through the hub. */
+/**
+ * Starts the child as a pi server worker on `host` in the agent's cwd, through the hub. `parent` makes it a sub-agent
+ * session there, so that machine lists it only under this agent, not as a main session.
+ */
 export function createRemoteChildSessionFactory(store: MultiAgentStore, host: string): ChildAgentSessionFactory {
 	return async ({ agent, ctx }) => {
 		const hub = await HubConnection.open(ctx);
 		try {
-			const started = await hub.request("start_session", { hostId: host, cwd: agent.cwd, name: agent.displayName });
+			const parent = { hostId: serverHostId(), sessionId: ctx.sessionManager.getSessionId(), agentId: agent.id };
+			const started = await hub.request("start_session", {
+				hostId: host,
+				cwd: agent.cwd,
+				name: agent.displayName,
+				parent,
+			});
 			const sessionId = String((started.session as Frame).sessionId);
 			return await attachRemoteChild(store, agent.id, host, hub, sessionId, describeParentAddress(ctx));
 		} catch (error) {
