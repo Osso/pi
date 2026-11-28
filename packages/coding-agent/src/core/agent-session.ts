@@ -4282,10 +4282,8 @@ export class AgentSession {
 		if (!refreshedModel || refreshedModel === currentModel) {
 			return;
 		}
-
 		this.agent.state.model = refreshedModel;
-		// The refreshed metadata can drop the current level, e.g. thinkingLevelMap.off = null.
-		this.setThinkingLevel(this.thinkingLevel);
+		this.setThinkingLevel(this.thinkingLevel); // new metadata can drop the level, e.g. off: null
 	}
 
 	private _restartFromExtension(options?: { notice?: string; process?: boolean }): Promise<void> {
@@ -4602,8 +4600,7 @@ export class AgentSession {
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this.settingsManager.reload();
 		this.syncQueueModesFromSettings();
-		// Re-reads models.json and resets API providers.
-		this._modelRegistry.refresh();
+		this._modelRegistry.refresh(); // re-reads models.json and resets API providers
 		await this._resourceLoader.reload();
 		this._buildRuntime({
 			activeToolNames: getReloadActiveToolNames(this, this._initialActiveToolNames),
