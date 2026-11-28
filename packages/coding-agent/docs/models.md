@@ -92,7 +92,7 @@ Override defaults when you need specific values:
 }
 ```
 
-The file reloads each time you open `/model`. Edit during session; no restart needed.
+The file reloads each time you open `/model` and on `/reload`, which also applies it to the current model. Edit during session; no restart needed.
 
 ## Google AI Studio Example
 

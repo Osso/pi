@@ -35,7 +35,6 @@ import {
 	isContextOverflow,
 	isRetryableAssistantError,
 	modelsAreEqual,
-	resetApiProviders,
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
 import { getAgentDir } from "../config.ts";
@@ -4285,6 +4284,8 @@ export class AgentSession {
 		}
 
 		this.agent.state.model = refreshedModel;
+		// The refreshed metadata can drop the current level, e.g. thinkingLevelMap.off = null.
+		this.setThinkingLevel(this.thinkingLevel);
 	}
 
 	private _restartFromExtension(options?: { notice?: string; process?: boolean }): Promise<void> {
@@ -4601,13 +4602,15 @@ export class AgentSession {
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this.settingsManager.reload();
 		this.syncQueueModesFromSettings();
-		resetApiProviders();
+		// Re-reads models.json and resets API providers.
+		this._modelRegistry.refresh();
 		await this._resourceLoader.reload();
 		this._buildRuntime({
 			activeToolNames: getReloadActiveToolNames(this, this._initialActiveToolNames),
 			flagValues: previousFlagValues,
 			includeAllExtensionTools: true,
 		});
+		this._refreshCurrentModelFromRegistry();
 
 		if (this._extensionsBound) {
 			await options?.beforeSessionStart?.();
