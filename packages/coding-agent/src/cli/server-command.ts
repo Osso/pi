@@ -13,7 +13,12 @@ import { handleMoveSessionReceive } from "./server-move-target.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
-import { handleArchiveSession, handleRenameSession } from "./server-session-admin.ts";
+import {
+	handleArchiveSession,
+	handleListArchivedSessions,
+	handleRenameSession,
+	handleUnarchiveSession,
+} from "./server-session-admin.ts";
 import type { ServerSessionAgent } from "./server-session-agents.ts";
 import { errorMessage, serverHostId } from "./server-wire.ts";
 import {
@@ -433,6 +438,8 @@ const commandHandlers: Record<string, CommandHandler> = {
 	delete_session: handleDeleteSession,
 	rename_session: handleRenameSession,
 	archive_session: handleArchiveSession,
+	list_archived_sessions: handleListArchivedSessions,
+	unarchive_session: handleUnarchiveSession,
 	attach_session: handleAttachSession,
 	detach_session: handleDetachSession,
 	session_rpc: handleSessionRpc,

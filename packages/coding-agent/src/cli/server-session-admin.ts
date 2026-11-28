@@ -1,7 +1,17 @@
-import { archivePersistedSession } from "../core/session-archive-storage.ts";
-import { getControlDbPath, writeSessionName } from "../core/session-control-db.ts";
-import type { CommandContext } from "./server-command.ts";
+import { isResidentSession } from "../core/resident-session.ts";
+import { archivePersistedSession, restoreArchivedSession } from "../core/session-archive-storage.ts";
+import type { SessionMetadata } from "../core/session-control-db/types.ts";
+import {
+	getControlDbPath,
+	listResumeSessionMetadata,
+	listSessionHealth,
+	writeSessionName,
+} from "../core/session-control-db.ts";
+import type { CommandContext, ServerSessionSummary, Worker } from "./server-command.ts";
 import { rpcCommand, sessionSummaries } from "./server-worker.ts";
+
+/** `list_archived_sessions` returns at most this many sessions. */
+const ARCHIVED_SESSIONS_LIMIT = 500;
 
 /** Renames a session as the `pi -r` selector does; `name` absent or empty clears it. A server worker renames its own session. */
 export async function handleRenameSession({
@@ -48,4 +58,66 @@ export async function handleArchiveSession({
 	}
 	publishUpdates();
 	return respond({ sessionId: session.sessionId });
+}
+
+/**
+ * The archived main sessions `pi -r` offers under Archived (with messages, not a sub-agent or resident), newest
+ * first, one per session ID. A session ID that `list_sessions` lists (an archived copy left by a move) is left out:
+ * restoring that copy would list the ID twice.
+ */
+function archivedSessions(controlDbPath: string, workers: Map<string, Worker>): SessionMetadata[] {
+	const seen = new Set(sessionSummaries(workers).map((session) => session.sessionId));
+	return listResumeSessionMetadata(controlDbPath, { archived: true }).filter((session) => {
+		if (session.messageCount === 0 || isResidentSession({ id: session.id, path: session.sessionPath })) return false;
+		if (seen.has(session.id)) return false;
+		seen.add(session.id);
+		return true;
+	});
+}
+
+/** Lists archived sessions as `list_sessions` entries: ended, with no attachment. */
+export async function handleListArchivedSessions({ workers, respond }: CommandContext): Promise<void> {
+	const controlDbPath = getControlDbPath();
+	const health = new Map(listSessionHealth(controlDbPath).map((record) => [record.sessionId, record] as const));
+	const sessions = archivedSessions(controlDbPath, workers)
+		.slice(0, ARCHIVED_SESSIONS_LIMIT)
+		.map((session): ServerSessionSummary => {
+			const record = health.get(session.id);
+			return {
+				...(session.firstMessage ? { firstMessage: session.firstMessage } : {}),
+				sessionId: session.id,
+				name: session.name ?? null,
+				cwd: session.cwd || null,
+				status: "ended",
+				checkStatus: record?.checkStatus ?? "never",
+				eligibleToReceive: false,
+				agentGeneration: record?.agentGeneration ?? 0,
+				lastActiveAt: record?.lastActiveAt ?? session.modifiedAt,
+				owner: "external",
+				attachment: "none",
+				sessionPath: session.sessionPath,
+			};
+		});
+	return respond({ sessions });
+}
+
+/** Restores an archived session as `pi -r` does: it returns to `list_sessions`, ended, and resumes with `start_session`. */
+export async function handleUnarchiveSession({
+	frame,
+	workers,
+	publishUpdates,
+	respond,
+	fail,
+}: CommandContext): Promise<void> {
+	if (typeof frame.sessionId !== "string") return fail("invalid_request", "sessionId must be a string");
+	const controlDbPath = getControlDbPath();
+	const archived = archivedSessions(controlDbPath, workers).find((session) => session.id === frame.sessionId);
+	if (!archived) return fail("not_found", "No archived session has this ID");
+	try {
+		restoreArchivedSession(controlDbPath, archived.sessionPath);
+	} catch (error) {
+		return fail("unarchive_failed", error instanceof Error ? error.message : String(error));
+	}
+	publishUpdates();
+	return respond({ session: sessionSummaries(workers).find((session) => session.sessionId === archived.id) });
 }
