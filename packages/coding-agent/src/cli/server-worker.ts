@@ -141,6 +141,9 @@ export function writeWorkerLine(worker: Worker, frame: Record<string, unknown>):
 	});
 }
 
+/** Dialogs a client that attaches later gets in its snapshot; `questions` reach clients through `list_questions`. */
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+
 export function parseWorkerLine(worker: Worker, line: string): void {
 	let frame: Record<string, unknown>;
 	try {
@@ -173,8 +176,16 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 			review: frame.review === "supervisor" ? "supervisor" : "none",
 		});
 	}
-	if (frame.type === "extension_ui_dismiss" && typeof frame.id === "string")
+	if (
+		frame.type === "extension_ui_request" &&
+		DIALOG_METHODS.has(String(frame.method)) &&
+		typeof frame.id === "string"
+	)
+		worker.pendingDialogs.set(frame.id, frame);
+	if (frame.type === "extension_ui_dismiss" && typeof frame.id === "string") {
 		worker.directQuestions.delete(`${worker.sessionId}:${frame.id}`);
+		worker.pendingDialogs.delete(frame.id);
+	}
 	const updated =
 		frame.type === "extension_ui_update" && worker.directQuestions.get(`${worker.sessionId}:${frame.id}`);
 	if (updated && frame.review === "escalated") updated.review = "escalated";
@@ -220,6 +231,7 @@ export function startWorker(
 		clients: new Set(),
 		directQuestions: new Map(),
 		answeredDirectQuestions: new Map(),
+		pendingDialogs: new Map(),
 		stderr: "",
 	};
 	const childStdout = child.stdout;
@@ -246,6 +258,7 @@ export function startWorker(
 				error: worker.stderr,
 			} as unknown as RpcResponse);
 		worker.pending.clear();
+		worker.pendingDialogs.clear();
 	});
 	return worker;
 }

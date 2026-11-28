@@ -79,6 +79,8 @@ export type Worker = {
 		}
 	>;
 	answeredDirectQuestions: Map<string, { answers: Record<string, string>; question: Record<string, unknown> }>;
+	/** Open `select`, `confirm`, `input` and `editor` requests by dialog id, oldest first, for clients that attach later. */
+	pendingDialogs: Map<string, Record<string, unknown>>;
 	stderr: string;
 	/** Runs another machine's remote tool calls: not listed and not reopened after a restart. */
 	toolSession?: boolean;
@@ -351,7 +353,10 @@ async function handleAttachSession({ frame, client, workers, respond, fail }: Co
 	for (const command of ["get_state", "get_messages", "get_agents"]) {
 		const response = await rpcCommand(worker, { type: command });
 		if (response.success) snapshot[command] = (response as RpcCommandResponse).data;
-		if (command === "get_messages") snapshotWatermark = worker.sequence;
+		if (command !== "get_messages") continue;
+		snapshotWatermark = worker.sequence;
+		// The dialogs open at the watermark; a later answer or dismiss is an event after it.
+		snapshot.pending_dialogs = [...worker.pendingDialogs.values()];
 	}
 	const firstSequence = snapshotWatermark + 1;
 	attachment.buffering = false;
@@ -424,6 +429,7 @@ async function handleSessionRpc({
 		return fail("read_only", "Observer attachment cannot send this RPC command");
 	if (command.type === "extension_ui_response") {
 		await writeWorkerLine(worker, command);
+		worker.pendingDialogs.delete(String(command.id));
 		// Answered in the session: it leaves the question list, or clients keep offering it.
 		if (worker.directQuestions.delete(`${worker.sessionId}:${String(command.id)}`)) publishUpdates();
 		return respond({
