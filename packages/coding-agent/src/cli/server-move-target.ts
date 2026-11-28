@@ -7,6 +7,8 @@ import type { SessionMetadata } from "../core/session-control-db/types.ts";
 import {
 	findActiveSessionMetadataById,
 	getControlDbPath,
+	listArchivedSessionMetadata,
+	removeDeletedSessionsControlData,
 	writeSessionGoal,
 	writeSessionMetadata,
 } from "../core/session-control-db.ts";
@@ -50,6 +52,20 @@ function targetPathFor(file: MovedFile): string {
 	if (!plainAndArchived(named).some((path) => existsSync(path))) return named;
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 	return join(dir, `${stamp}_${file.metadata.id}.jsonl${file.sourcePath.endsWith(".zst") ? ".zst" : ""}`);
+}
+
+/**
+ * A session moving back to a machine that archived it when it left: the archived copies of its transcripts are
+ * replaced, since the arriving ones carry all of their history.
+ */
+function removeArchivedCopies(files: ReceivingFile[]): void {
+	const ids = new Set(files.map((file) => file.metadata.id));
+	const arriving = new Set(files.map((file) => file.targetPath));
+	const stale = listArchivedSessionMetadata(getControlDbPath())
+		.filter((entry) => ids.has(entry.id) && !arriving.has(entry.sessionPath))
+		.map((entry) => entry.sessionPath);
+	for (const path of stale) for (const alias of plainAndArchived(path)) rmSync(alias, { force: true });
+	removeDeletedSessionsControlData(getControlDbPath(), stale);
 }
 
 /** Maps a source transcript path, plain or archived, to where it lands here. */
@@ -196,6 +212,7 @@ function commit({ frame, respond }: CommandContext): void {
 		discard(files);
 		throw error;
 	}
+	removeArchivedCopies(files);
 	for (const file of files) registerFile(file, files);
 	respond({ sessionPath: files[0]?.targetPath });
 }

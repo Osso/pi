@@ -8,6 +8,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat
 import { expect, it } from "vitest";
 import {
 	getControlDbPath,
+	listArchivedSessionMetadata,
 	listDescendantSessionPaths,
 	readSessionMetadata,
 	writeSessionMetadata,
@@ -246,8 +247,8 @@ it("creates a missing folder that is not a git repository and reports it empty",
 		expect(existsSync(cwd)).toBe(true);
 		expect((await listOn(hub, "spoke-id")).find((entry) => entry.sessionId === sessionId)).toMatchObject({ cwd });
 
-		// Back from the spoke: the spoke sends the files to the hub over its link. The hub's archived copy keeps its
-		// file, so the session returns under a new file name.
+		// Back from the spoke: the spoke sends the files to the hub over its link. The returning session replaces the
+		// hub's archived copy, which leaves the archived list.
 		const back = await hub.request("move_session", { hostId: "spoke-id", sessionId, toHostId: "hub-id" }, 120_000);
 		expect(back).toMatchObject({
 			success: true,
@@ -257,7 +258,11 @@ it("creates a missing folder that is not a git repository and reports it empty",
 		const returnedPath = String((back.data as Frame).targetSessionPath);
 		expect(returnedPath).not.toBe(sessionPath);
 		expect(returnedPath.endsWith(`_${sessionId}.jsonl`)).toBe(true);
-		expect(existsSync(`${sessionPath}.zst`)).toBe(true);
+		expect(existsSync(`${sessionPath}.zst`)).toBe(false);
+		expect(existsSync(sessionPath)).toBe(false);
+		expect(
+			listArchivedSessionMetadata(getControlDbPath(hubAgent.paths.agentDir)).map((entry) => entry.id),
+		).not.toContain(sessionId);
 		expect((await listOn(hub, "hub-id")).find((entry) => entry.sessionId === sessionId)).toMatchObject({
 			sessionPath: returnedPath,
 		});

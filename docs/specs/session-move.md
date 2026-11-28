@@ -24,6 +24,7 @@
 - [x] Sub-agent transcripts (compressed parts) move with it; their `parentSession` header and parent path point at the new location (`server-session-move.test.ts`).
 - [x] After the target commits, the source archives its copy (not deleted); the response names `archivedOn` and `archivedPath` (`server-session-move.test.ts`).
 - [x] A file name taken on the target (an archived copy from an earlier move) gets a new timestamped name, so a session can move back (`server-session-move.test.ts`).
+- [x] A session moving back to a machine that archived it replaces that archived copy: its transcripts and control rows are removed, so the archived list shows the session once (`server-session-move.test.ts`).
 
 ### Large sessions
 
