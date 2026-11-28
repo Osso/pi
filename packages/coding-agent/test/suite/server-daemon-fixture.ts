@@ -73,7 +73,7 @@ export class ServerClient {
 export async function startDaemon(
 	agent: HeadlessPi,
 	supervisorHost: string | null = FOREIGN_SUPERVISOR_HOST,
-	options: { hostId?: string; hub?: string; hubCommand?: string[]; runtimeDir?: string } = {},
+	options: { hostId?: string; hub?: string; hubCommand?: string[]; runtimeDir?: string; home?: string } = {},
 ): Promise<{ daemon: ChildProcess; client: ServerClient; runtimeDir: string }> {
 	const runtimeDir = options.runtimeDir ?? join(agent.paths.tempDir, "runtime");
 	mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
@@ -90,7 +90,7 @@ export async function startDaemon(
 		storedSettings.server = { hub: options.hub, ...(options.hubCommand ? { hubCommand: options.hubCommand } : {}) };
 	else delete storedSettings.server;
 	writeFileSync(settingsPath, JSON.stringify(storedSettings));
-	const { daemon, stderr } = spawnDaemon(agent, runtimeDir, preloadPath, cliPath, options.hostId);
+	const { daemon, stderr } = spawnDaemon(agent, runtimeDir, preloadPath, cliPath, options.hostId, options.home);
 	// Connect, not just check the file: a crashed server's stale socket file exists before the new server binds.
 	const deadline = Date.now() + 30_000;
 	while (Date.now() < deadline) {
@@ -113,6 +113,8 @@ export function spawnDaemon(
 	preloadPath: string,
 	cliPath: string,
 	hostId?: string,
+	/** HOME for the server, and so its os.homedir(). */
+	home?: string,
 ): { daemon: ChildProcess; stderr: () => string } {
 	const daemon = spawn(
 		process.execPath,
@@ -134,6 +136,7 @@ export function spawnDaemon(
 				PI_CODING_AGENT_SESSION_DIR: agent.paths.sessionDir,
 				PI_HEADLESS_PROVIDER_SOCKET: join(agent.paths.tempDir, "provider.sock"),
 				...(hostId ? { PI_SERVER_HOST_ID: hostId } : {}),
+				...(home ? { HOME: home } : {}),
 			},
 			stdio: ["ignore", "ignore", "pipe"],
 		},

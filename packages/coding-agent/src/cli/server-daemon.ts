@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
@@ -138,11 +139,13 @@ function registerLink(
 		frame.version !== PROTOCOL_VERSION ||
 		typeof frame.hostId !== "string" ||
 		!frame.hostId ||
-		typeof frame.serverInstanceId !== "string"
+		typeof frame.serverInstanceId !== "string" ||
+		(frame.home !== undefined && typeof frame.home !== "string")
 	)
-		return reject("invalid_link_hello", "version 1, hostId, and serverInstanceId are required");
+		return reject("invalid_link_hello", "version 1, hostId, and serverInstanceId are required; home is a string");
 	if (frame.hostId === hub.hostId) return reject("invalid_link_hello", "A spoke cannot use the hub's host ID");
-	const link = hub.register(frame.hostId, frame.serverInstanceId, send);
+	const home = typeof frame.home === "string" ? frame.home : undefined;
+	const link = hub.register(frame.hostId, frame.serverInstanceId, send, home);
 	if (!link) return reject("duplicate_host", `A live link already exists for ${frame.hostId}`);
 	send({ type: "link_hello_ack", version: PROTOCOL_VERSION, hostId: hub.hostId });
 	return link;
@@ -192,6 +195,7 @@ function startHubLink(command: string[], state: ServerState, clients: Set<Client
 			version: PROTOCOL_VERSION,
 			hostId: serverHostId(),
 			serverInstanceId: state.serverInstanceId,
+			home: homedir(),
 		},
 		{
 			createClient: (send) => {

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { serverHostId } from "./server-wire.ts";
 
 type Frame = Record<string, unknown>;
@@ -10,6 +11,8 @@ type Pending = { requestId: unknown; command: string; client?: HubClient };
 export type HubLink = {
 	hostId: string;
 	serverInstanceId: string;
+	/** The spoke's home directory from its link_hello; absent for a spoke that does not send one. */
+	home?: string;
 	write: (frame: Frame) => void;
 	online: boolean;
 	lastSeenAt: string;
@@ -73,12 +76,18 @@ export class ServerHub {
 	}
 
 	/** Registers a spoke after link_hello; refuses a second link while the first is still online. */
-	register(hostId: string, serverInstanceId: string, write: (frame: Frame) => void): HubLink | undefined {
+	register(
+		hostId: string,
+		serverInstanceId: string,
+		write: (frame: Frame) => void,
+		home?: string,
+	): HubLink | undefined {
 		const previous = this.links.get(hostId);
 		if (previous?.online) return undefined;
 		const link: HubLink = {
 			hostId,
 			serverInstanceId,
+			home,
 			write,
 			online: true,
 			lastSeenAt: new Date().toISOString(),
@@ -113,7 +122,7 @@ export class ServerHub {
 
 	machines(): Frame[] {
 		return [
-			{ hostId: this.hostId, status: "online", lastSeenAt: new Date().toISOString() },
+			{ hostId: this.hostId, status: "online", lastSeenAt: new Date().toISOString(), home: homedir() },
 			...[...this.links.values()].map((link) => this.machine(link)),
 		];
 	}
@@ -201,6 +210,7 @@ export class ServerHub {
 			hostId: link.hostId,
 			status: link.online ? "online" : "offline",
 			lastSeenAt: link.lastSeenAt,
+			...(link.home !== undefined ? { home: link.home } : {}),
 			...(link.online ? { serverInstanceId: link.serverInstanceId } : {}),
 		};
 	}

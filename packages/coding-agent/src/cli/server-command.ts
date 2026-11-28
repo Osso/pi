@@ -6,6 +6,7 @@ import { getControlDbPath } from "../core/session-control-db.ts";
 import { deleteSessionTree } from "../core/session-delete.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
 import type { HubClient, ServerHub } from "./server-hub.ts";
+import { handleListDirectory } from "./server-list-directory.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
@@ -107,6 +108,7 @@ async function handleHello({ frame, serverInstanceId, hub, respond, fail }: Comm
 	return respond({
 		version: PROTOCOL_VERSION,
 		hostId: serverHostId(),
+		home: homedir(),
 		serverInstanceId,
 		features: hub ? ["sessions", "rpc", "questions", "machines"] : ["sessions", "rpc", "questions"],
 		questionStoreHost: questionStoreHost(),
@@ -431,6 +433,7 @@ const commandHandlers: Record<string, CommandHandler> = {
 	list_questions: handleListQuestions,
 	answer_question: handleAnswerQuestion,
 	list_machines: handleListMachines,
+	list_directory: handleListDirectory,
 };
 
 /** Runs one client frame: forwards it to a spoke when its hostId names one, otherwise handles it here. */
