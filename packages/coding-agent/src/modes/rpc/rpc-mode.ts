@@ -45,6 +45,7 @@ import type {
 	RpcExtensionUIDismiss,
 	RpcExtensionUIRequest,
 	RpcExtensionUIResponse,
+	RpcExtensionUIUpdate,
 	RpcResponse,
 	RpcSessionState,
 	RpcSlashCommand,
@@ -135,6 +136,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 				reject,
 			});
 			output({ type: "extension_ui_request", id, ...request } as RpcExtensionUIRequest);
+			// The Supervisor escalated the open dialog to the user: the same dialog with a new review.
+			void opts?.escalated?.then(() => {
+				if (pendingExtensionRequests.has(id))
+					output({ type: "extension_ui_update", id, review: "escalated" } satisfies RpcExtensionUIUpdate);
+			});
 		});
 	}
 
@@ -201,17 +207,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 			output({ type: "working_status", message });
 		},
 
-		setWorkingVisible(_visible: boolean): void {
-			// Working visibility not supported in RPC mode - requires TUI loader access
-		},
+		setWorkingVisible(_visible: boolean): void {}, // Not supported in RPC mode - requires TUI loader access
 
-		setWorkingIndicator(_options?: WorkingIndicatorOptions): void {
-			// Working indicator customization not supported in RPC mode - requires TUI loader access
-		},
+		setWorkingIndicator(_options?: WorkingIndicatorOptions): void {}, // Not supported - requires TUI loader access
 
-		setHiddenThinkingLabel(_label?: string): void {
-			// Hidden thinking label not supported in RPC mode - requires TUI message rendering access
-		},
+		setHiddenThinkingLabel(_label?: string): void {}, // Not supported - requires TUI message rendering access
 
 		setWidget(key: string, content: unknown, options?: ExtensionWidgetOptions): void {
 			// Only support string arrays in RPC mode - factory functions are ignored

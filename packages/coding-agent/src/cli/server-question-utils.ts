@@ -39,10 +39,17 @@ export function makeQuestionSummary(entry: AgentQuestionEntry) {
 	};
 }
 
+/** Store records of TUI sessions; a server session's call is listed only as its dialog. */
+export function inboxQuestionEntries(center: QuestionCenter): AgentQuestionEntry[] {
+	return listQuestionEntries(center).filter(
+		(entry): entry is AgentQuestionEntry => entry.direction === "agent" && entry.inbox,
+	);
+}
+
 export function questionUpdates(workers: Map<string, Worker>): Array<Record<string, unknown>> {
 	const center = controlCenter();
-	const stored = (center ? listQuestionEntries(center) : [])
-		.filter((entry): entry is AgentQuestionEntry => entry.direction === "agent" && entry.state !== "supervisor")
+	const stored = (center ? inboxQuestionEntries(center) : [])
+		.filter((entry) => entry.state !== "supervisor")
 		.map(makeQuestionSummary);
 	const pending = [...workers.values()].flatMap((worker) =>
 		[...worker.directQuestions].map(([questionId, question]) => ({

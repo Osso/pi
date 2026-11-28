@@ -52,6 +52,8 @@ export interface AgentQuestionEntry {
 	answers?: Record<string, string>;
 	answeredBy?: QuestionAnswerSource;
 	revisedAt?: string;
+	/** Asked from a TUI session: pi server lists this record, as that session's dialog is not visible to it. */
+	inbox: boolean;
 }
 
 /** A question the user asked an agent; `ref` is `u<id>`. */
@@ -98,6 +100,7 @@ function toAgentEntry(request: SupervisorRequest): AgentQuestionEntry {
 		blocking: request.payload.blocking === true,
 		questions: request.payload.questions as AskQuestionsToolInput["questions"],
 		state: agentState(request),
+		inbox: request.payload.inbox === true,
 		...(response
 			? {
 					answers: Object.fromEntries(Object.entries(response.answers).map(([q, entry]) => [q, entry.answer])),

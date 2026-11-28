@@ -156,7 +156,7 @@ function cancelQuestionRaceOnAbort(race: QuestionPanelRace, signal: AbortSignal 
 }
 
 type QuestionUiContext = Pick<ExtensionContext, "ui" | "sessionManager" | "mode">;
-type QuestionDialogMetadata = Pick<ExtensionUIDialogOptions, "blocking" | "toolCallId" | "review">;
+type QuestionDialogMetadata = Pick<ExtensionUIDialogOptions, "blocking" | "toolCallId" | "review" | "escalated">;
 
 async function showQuestions(
 	ctx: QuestionUiContext,
@@ -254,9 +254,14 @@ async function askQuestions(
 ): Promise<AskQuestionsAnswer> {
 	const race: QuestionPanelRace = {};
 	cancelQuestionRaceOnAbort(race, signal);
+	let escalate = () => {};
+	const escalated = new Promise<void>((resolve) => {
+		escalate = resolve;
+	});
 	const supervisor = askSupervisorQuestions(ctx, requestId, params, (reply) => {
 		if (reply.kind === "escalate") {
 			ctx.ui.notify(`The Supervisor asked the user to answer: ${reply.reason}`, "info");
+			escalate();
 			return;
 		}
 		settleQuestionRace(race, supervisorAnswerResult(reply));
@@ -265,7 +270,7 @@ async function askQuestions(
 		const result = await queueQuestions(ctx, params.questions, race, {
 			blocking: params.blocking,
 			toolCallId: requestId,
-			...(supervisor ? { review: "supervisor" as const } : {}),
+			...(supervisor ? { review: "supervisor" as const, escalated } : {}),
 		});
 		if (result.answeredBy) supervisor?.stop();
 		else supervisor?.withdraw(result.cancelled ? undefined : result.answers);

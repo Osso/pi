@@ -69,7 +69,12 @@ export function askSupervisorQuestions(
 	submitSupervisorRequest(controlDbPath, supervisor, {
 		deadlineAt: NO_DEADLINE,
 		kind: "question",
-		payload: { blocking: params.blocking, questions: params.questions },
+		// `inbox`: a TUI session's dialog is invisible to pi server, so `list_questions` lists this record instead.
+		payload: {
+			blocking: params.blocking,
+			questions: params.questions,
+			...(ctx.mode === "tui" ? { inbox: true } : {}),
+		},
 		projectId: resolveSupervisorProjectForCwd(ctx.cwd, process.env.PI_KB_DIR ?? DEFAULT_SUPERVISOR_KB_DIR),
 		replyTo: route,
 	});

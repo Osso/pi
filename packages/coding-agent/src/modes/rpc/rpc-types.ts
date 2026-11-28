@@ -417,6 +417,9 @@ export type RpcExtensionUIRequest =
 /** Emitted when pi withdraws a pending dialog (abort, timeout, or another answer won); the client closes it. */
 export type RpcExtensionUIDismiss = { type: "extension_ui_dismiss"; id: string };
 
+/** Emitted when the Supervisor escalates a pending `questions` dialog to the user; the dialog stays open. */
+export type RpcExtensionUIUpdate = { type: "extension_ui_update"; id: string; review: "escalated" };
+
 // ============================================================================
 // Extension UI Commands (stdin)
 // ============================================================================

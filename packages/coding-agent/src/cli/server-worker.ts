@@ -155,6 +155,9 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 	}
 	if (frame.type === "extension_ui_dismiss" && typeof frame.id === "string")
 		worker.directQuestions.delete(`${worker.sessionId}:${frame.id}`);
+	const updated =
+		frame.type === "extension_ui_update" && worker.directQuestions.get(`${worker.sessionId}:${frame.id}`);
+	if (updated && frame.review === "escalated") updated.review = "escalated";
 	const sequence = ++worker.sequence;
 	for (const client of worker.clients) {
 		const attachment = client.attachments.get(worker.sessionId);

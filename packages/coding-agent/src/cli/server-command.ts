@@ -59,8 +59,8 @@ export type Worker = {
 			blocking: boolean;
 			createdAt: string;
 			questions: ExtensionUIQuestion[];
-			/** `supervisor`: the Supervisor store lists this call once escalated; clients do not show this entry. */
-			review: "none" | "supervisor";
+			/** `supervisor`: under Supervisor review, not shown by clients; `escalated`: the Supervisor passed it to the user. */
+			review: "none" | "supervisor" | "escalated";
 		}
 	>;
 	answeredDirectQuestions: Map<string, { answers: Record<string, string>; question: Record<string, unknown> }>;

@@ -8,8 +8,10 @@ export interface ExtensionUIDialogOptions {
 	secret?: boolean;
 	blocking?: boolean;
 	toolCallId?: string;
-	/** `supervisor`: the questions were also submitted to the Supervisor, whose store lists them once escalated. */
+	/** `supervisor`: the Supervisor reviews the questions; the dialog is hidden from question lists until it escalates. */
 	review?: "supervisor";
+	/** Resolves when the Supervisor escalates the questions to the user: the open dialog's review becomes `escalated`. */
+	escalated?: Promise<void>;
 }
 
 /** One ask_questions question as shown to a UI. */

@@ -1,6 +1,12 @@
-import { type AgentQuestionEntry, answerAgentQuestion, listQuestionEntries } from "../questions/question-center.ts";
+import { answerAgentQuestion } from "../questions/question-center.ts";
 import type { CommandContext, Worker } from "./server-command.ts";
-import { controlCenter, makeQuestionSummary, questionStoreHost, sameAnswers } from "./server-question-utils.ts";
+import {
+	controlCenter,
+	inboxQuestionEntries,
+	makeQuestionSummary,
+	questionStoreHost,
+	sameAnswers,
+} from "./server-question-utils.ts";
 
 function validateAnswerMap(value: unknown, fail: CommandContext["fail"]): Record<string, string> | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -77,9 +83,7 @@ function answerEscalatedQuestion(
 		fail("not_found", `Question not found on this host; the question store is on ${questionStoreHost()}`);
 		return;
 	}
-	const entry = listQuestionEntries(center).find(
-		(item): item is AgentQuestionEntry => item.direction === "agent" && item.ref === questionId,
-	);
+	const entry = inboxQuestionEntries(center).find((item) => item.ref === questionId);
 	if (!entry) {
 		fail("not_found", "Question not found");
 		return;
@@ -93,9 +97,7 @@ function answerEscalatedQuestion(
 		return;
 	}
 	answerAgentQuestion(center, entry, answers);
-	const updated = listQuestionEntries(center).find(
-		(item): item is AgentQuestionEntry => item.direction === "agent" && item.ref === questionId,
-	);
+	const updated = inboxQuestionEntries(center).find((item) => item.ref === questionId);
 	const question = updated
 		? makeQuestionSummary(updated)
 		: makeQuestionSummary({ ...entry, state: "answered", answers, answeredBy: "user" });

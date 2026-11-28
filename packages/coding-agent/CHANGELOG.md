@@ -319,6 +319,7 @@
 ### Fixed
 
 - `pi server` `list_questions` no longer shows one `ask_questions` call twice when a Supervisor is configured. The RPC `questions` dialog of a call posted to the Supervisor carries `review: "supervisor"`, and the server lists that dialog with review `supervisor`, which clients do not show. The user sees the Supervisor store entry once the Supervisor escalates, and no entry while it reviews.
+- `pi server` `list_questions` gives one `ask_questions` call exactly one question ID. A server session's call is listed only as its dialog (`<sessionId>:<dialogId>`); when the Supervisor escalates it, the session emits the new RPC event `extension_ui_update` (`review: "escalated"`) and the server publishes the dialog with review `escalated`. Its Supervisor store record is no longer listed. A TUI session marks its store record `inbox: true`, and only marked records are listed.
 - A new agent or background job (e.g. a bash command moved to the background) now reaches agent-update subscribers when it appears: RPC clients get `agent_updated` at once instead of only at its next change, so they no longer show "Waiting for agents" with no agent listed.
 
 - `pi server` uses far less CPU with many sub-agent sessions. Every 500 ms its session list read every session row and then discarded the sub-agents; it now reads only main sessions, through a new partial index. On a control database with 18,461 rows, a list went from 128 ms to 14 ms.

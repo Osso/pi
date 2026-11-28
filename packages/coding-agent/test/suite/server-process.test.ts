@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
 	claimNextSupervisorRequest,
 	getControlDbPath,
+	postSupervisorRequest,
 	readSupervisorRequest,
 	writeSessionHealth,
 	writeSessionMetadata,
@@ -278,7 +279,7 @@ describe("pi server process", () => {
 		});
 	}, 60_000);
 
-	it("lists one entry per Supervisor question: none under review, the store entry once escalated", async () => {
+	it("lists a Supervisor question only as its dialog: hidden under review, escalated by the session", async () => {
 		await withHeadlessPi(async (agent) => {
 			const controlDbPath = getControlDbPath(agent.paths.agentDir);
 			// The Supervisor, and so its question store, runs on this host.
@@ -333,41 +334,54 @@ describe("pi server process", () => {
 
 				// Under Supervisor review: the session's client gets the dialog, the user sees nothing.
 				const first = await ask("Ask the Supervisor.", "Which runner?");
+				const firstId = `${sessionId}:${first.id}`;
 				expect(first.review).toBe("supervisor");
 				const underReview = await listed(first.toolCallId);
-				expect(underReview).toEqual([
-					expect.objectContaining({ questionId: `${sessionId}:${first.id}`, review: "supervisor" }),
-				]);
+				expect(underReview).toEqual([expect.objectContaining({ questionId: firstId, review: "supervisor" })]);
 				expect(shown(underReview)).toEqual([]);
 
-				// Escalated: the store entry is the one entry the user sees.
+				// Escalated: the session's dialog becomes the one entry the user sees; the store record is not listed.
 				const request = claimNextSupervisorRequest(controlDbPath, "test-claim");
 				if (!request) throw new Error("The question did not reach the Supervisor");
+				expect(request.payload).not.toHaveProperty("inbox");
 				await evaluateAndCompleteSupervisorRequest(
 					controlDbPath,
 					request,
 					async () => ({ kind: "escalate", reason: "A product tradeoff." }),
 					"remote-supervisor",
 				);
-				const escalated = await listed(first.toolCallId);
-				expect(shown(escalated)).toEqual([
-					expect.objectContaining({ questionId: `a${request.id}`, sessionId, review: "escalated" }),
-				]);
-				expect(escalated).toHaveLength(2);
-
-				// Answered through the store entry: the session's call settles and both entries are gone.
-				const answered = await client.request("answer_question", {
-					questionId: `a${request.id}`,
-					answers: { "Which runner?": "vitest" },
-				});
-				expect(answered).toMatchObject({ success: true, data: { delivery: "delivered" } });
+				const update = await client.waitForEvent(
+					(event) => (event.event as Frame | undefined)?.type === "extension_ui_update",
+				);
+				expect(update.event).toEqual({ type: "extension_ui_update", id: first.id, review: "escalated" });
 				await client.waitForEvent(
 					(event) =>
-						(event.event as Frame | undefined)?.type === "extension_ui_dismiss" &&
-						(event.event as Frame).id === first.id,
+						event.type === "question_updated" &&
+						(event.question as Frame).questionId === firstId &&
+						(event.question as Frame).review === "escalated",
 				);
+				expect(await listed(first.toolCallId)).toEqual([
+					expect.objectContaining({ questionId: firstId, sessionId, state: "pending", review: "escalated" }),
+				]);
+				expect(
+					await client.request("answer_question", {
+						questionId: `a${request.id}`,
+						answers: { "Which runner?": "jest" },
+					}),
+				).toMatchObject({ success: false, error: { code: "not_found" } });
+
+				// Answered through the dialog's entry: the session's call settles and the store record is withdrawn.
+				const answered = await client.request("answer_question", {
+					questionId: firstId,
+					answers: { "Which runner?": "vitest" },
+				});
+				expect(answered).toMatchObject({ success: true, data: { delivery: "accepted" } });
 				await finishTurn("vitest", "Using vitest.");
 				expect(await listed(first.toolCallId)).toEqual([]);
+				expect(readSupervisorRequest(controlDbPath, request.id)).toMatchObject({
+					status: "cancelled",
+					response: { kind: "answer", answeredBy: "local", answers: { "Which runner?": { answer: "vitest" } } },
+				});
 
 				// Answered in the session while under review: the store entry is withdrawn, nothing is listed.
 				const second = await ask("Ask again.", "Which linter?");
@@ -389,6 +403,43 @@ describe("pi server process", () => {
 			}
 		});
 	}, 120_000);
+
+	it("lists an escalated store question only when a TUI session asked it", async () => {
+		await withHeadlessPi(async (agent) => {
+			const controlDbPath = getControlDbPath(agent.paths.agentDir);
+			const post = (sessionId: string, question: string, inbox?: true) =>
+				postSupervisorRequest(controlDbPath, {
+					deadlineAt: "9999-12-31T23:59:59.999Z",
+					kind: "question",
+					payload: { blocking: true, questions: [{ question }], ...(inbox ? { inbox } : {}) },
+					projectId: "test",
+					replyTo: { sessionId, agentId: null, requestId: `call-${sessionId}` },
+					senderSessionId: sessionId,
+				});
+			const fromTui = post("tui-session", "Asked in the TUI?", true);
+			const fromServer = post("server-session", "Asked in a server session?");
+			for (let claimed = claimNextSupervisorRequest(controlDbPath, "test-claim"); claimed; ) {
+				await evaluateAndCompleteSupervisorRequest(
+					controlDbPath,
+					claimed,
+					async () => ({ kind: "escalate", reason: "The user decides." }),
+					"remote-supervisor",
+				);
+				claimed = claimNextSupervisorRequest(controlDbPath, "test-claim");
+			}
+			expect(readSupervisorRequest(controlDbPath, fromServer)?.status).toBe("escalated");
+			const { daemon, client, runtimeDir } = await startDaemon(agent, hostname());
+			try {
+				const listed = await client.request("list_questions");
+				expect((listed.data as { questions: Frame[] }).questions).toEqual([
+					expect.objectContaining({ questionId: `a${fromTui}`, sessionId: "tui-session", review: "escalated" }),
+				]);
+			} finally {
+				client.close();
+				await stopDaemon(daemon, runtimeDir);
+			}
+		});
+	}, 60_000);
 
 	it("lists a question whose Supervisor runs on another host only as under Supervisor review", async () => {
 		await withHeadlessPi(async (agent) => {

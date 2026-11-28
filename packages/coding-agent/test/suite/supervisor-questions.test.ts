@@ -241,6 +241,8 @@ describe("Supervisor question answering", () => {
 		expect(resultText(asker)).toContain("User answered questions:");
 		expect(askResult(asker).details).toMatchObject({ answers: { [QUESTION]: "vitest" }, answeredBy: "user" });
 		expect(askerUi.closed).toBe(1);
+		// Asked from a TUI session, which pi server cannot see: the store record is the listed question.
+		expect(readSupervisorRequest(controlDbPath, 1)?.payload).toMatchObject({ inbox: true });
 	});
 
 	it("closes the escalated panel without a reply when the user answers locally first", async () => {

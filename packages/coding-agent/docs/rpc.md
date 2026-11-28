@@ -1300,6 +1300,12 @@ When pi withdraws a pending `select`, `confirm`, `input` or `questions` dialog (
 {"type": "extension_ui_dismiss", "id": "uuid-1"}
 ```
 
+When the Supervisor escalates the questions of a pending `questions` dialog to the user, pi emits `extension_ui_update` with the dialog's `id` and its new `review`. The dialog stays open and is answered as before.
+
+```json
+{"type": "extension_ui_update", "id": "uuid-1", "review": "escalated"}
+```
+
 The `/approvals` and `/sandbox` commands (sent as `prompt`) open their selectors as two `select` dialogs: the save scope (`global`, `project`, and for `/sandbox` also `session`), then the preset or profile, with the current one suffixed ` (current)`. The result arrives as a `notify`.
 
 Some `ExtensionUIContext` methods are not supported or degraded in RPC mode because they require direct TUI access:
@@ -1407,7 +1413,7 @@ The `ask_questions` tool asks the user 1-4 questions. A question with `options` 
 }
 ```
 
-The request also carries `blocking` and `toolCallId` (the `ask_questions` call), and `review: "supervisor"` when the questions were also posted to the configured Supervisor. A `pi server` question list shows such a dialog with review `supervisor`, because the Supervisor's store lists the call once it escalates it to the user.
+The request also carries `blocking` and `toolCallId` (the `ask_questions` call), and `review: "supervisor"` when the questions were also posted to the configured Supervisor for review. If the Supervisor escalates them to the user, pi sends `extension_ui_update` with `review: "escalated"` for this `id`. A `pi server` question list shows the dialog with its current review; clients hide review `supervisor`.
 
 Expected response: `extension_ui_response` with `answers` or `cancelled: true`. When a Supervisor is configured it receives the same questions; if it answers first, pi sends `extension_ui_dismiss` for this `id`.
 
