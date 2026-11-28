@@ -324,9 +324,9 @@ When a version 3 session contains compaction, `SessionManager.open()` and `Sessi
 
 The loader ignores one incomplete trailing JSONL line. Before the next append, Pi removes that partial line, or adds the missing newline when the last line is a complete entry, so new entries never join a partial write. It fails on malformed interior entries, an unrecoverable broken active parent chain, or a compaction whose `firstKeptEntryId` cannot be found. A compacted file already reduced to its retained slice remains recoverable when its only missing ancestor precedes the latest compaction's `firstKeptEntryId`. Custom extension entries and labels omitted before the retained boundary are not checkpointed into the slice, so extensions must reconstruct or clear their state during `session_start`.
 
-Current cwd, model, and thinking level are authoritative in control SQLite. Existing sessions without stored model/thinking values use configured defaults in memory without backfilling those fields. Historical JSONL model/thinking entries remain parseable but do not restore current runtime settings.
+Current cwd, model, and thinking level are authoritative in control SQLite. An existing session without a stored model restores the model of the active branch's last `model_change` entry or assistant message, else the configured default model; it gets no model, and a message saying why, when that model is not available. It never gets another model in its place. A session without a stored thinking level uses the configured default. Neither field is backfilled.
 
-Active-slice loading does not trim JSONL, create a sidecar/index, restore historical model/thinking state, backfill existing-session settings, checkpoint omitted extension/label state, or guarantee bounded disk reads in worst-case or uncompacted files.
+Active-slice loading does not trim JSONL, create a sidecar/index, restore historical thinking state, backfill existing-session settings, checkpoint omitted extension/label state, or guarantee bounded disk reads in worst-case or uncompacted files.
 
 ## Read-only Terminal History Export
 

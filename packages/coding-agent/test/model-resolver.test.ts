@@ -938,4 +938,37 @@ describe("default model selection", () => {
 		expect(result.model?.provider).toBe("spark-two");
 		expect(result.model?.id).toBe("deepseek-v4-flash");
 	});
+
+	test("findInitialModel gives a resumed session no model when its default is unavailable", async () => {
+		// The opencode-go provider default, which an unresumable session used to get.
+		const kimi: Model<"openai-completions"> = {
+			id: "kimi-k2.6",
+			name: "Kimi K2.6",
+			api: "openai-completions",
+			provider: "opencode-go",
+			baseUrl: "https://opencode.ai/zen/go/v1",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 },
+			contextWindow: 262144,
+			maxTokens: 65536,
+		};
+		const registry = {
+			find: () => undefined,
+			getAvailable: async () => [kimi],
+		} as unknown as Parameters<typeof findInitialModel>[0]["modelRegistry"];
+
+		const result = await findInitialModel({
+			scopedModels: [],
+			isContinuing: true,
+			defaultProvider: "proxy",
+			defaultModelId: "gpt-6.2-sol",
+			modelRegistry: registry,
+		});
+
+		expect(result.model).toBeUndefined();
+		expect(result.fallbackMessage).toBe(
+			"Could not restore a model: the session records none and the default model proxy/gpt-6.2-sol is not available. Select a model.",
+		);
+	});
 });

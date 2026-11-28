@@ -153,7 +153,7 @@ export interface CreateAgentSessionResult {
 	session: AgentSession;
 	/** Extensions result (for UI context setup in interactive mode) */
 	extensionsResult: LoadExtensionsResult;
-	/** Warning if session was restored with a different model than saved */
+	/** Why the session has no model: its model could not be restored, or no model is available */
 	modelFallbackMessage?: string;
 }
 
@@ -247,6 +247,22 @@ function restorePersistedSessionSettings(sessionManager: SessionManager, setting
 	return persistedSettings;
 }
 
+/** A restored session keeps its model or gets none: substituting another model would answer with the wrong one. */
+function restoreSessionModel(
+	modelRegistry: ModelRegistry,
+	ref: { provider: string; modelId: string },
+): { model?: Model<Api>; error?: string } {
+	const label = `${ref.provider}/${ref.modelId}`;
+	const model = modelRegistry.find(ref.provider, ref.modelId);
+	if (!model) return { error: `Could not restore model ${label}: it is not in the model registry. Select a model.` };
+	if (!modelRegistry.hasConfiguredAuth(model)) {
+		return {
+			error: `Could not restore model ${label}: its provider has no configured auth or is disabled. Select a model.`,
+		};
+	}
+	return { model };
+}
+
 function createDefaultSessionManager(cwd: string, agentDir: string, noSupervisor: boolean | undefined): SessionManager {
 	if (noSupervisor) return SessionManager.inMemory(cwd);
 	return SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
@@ -288,18 +304,13 @@ async function createAgentSessionInternal(options: CreateAgentSessionOptions): P
 	let model = options.model;
 	let modelFallbackMessage: string | undefined;
 
-	if (!model && persistedSettings?.model) {
-		const restoredModel = modelRegistry.find(persistedSettings.model.provider, persistedSettings.model.modelId);
-		if (restoredModel && modelRegistry.hasConfiguredAuth(restoredModel)) {
-			model = restoredModel;
-		}
-		if (!model) {
-			modelFallbackMessage = `Could not restore model ${persistedSettings.model.provider}/${persistedSettings.model.modelId}`;
-		}
-	}
-
-	// If still no model, use findInitialModel (checks settings default, then provider defaults)
-	if (!model) {
+	// The selected model (session metadata), else the model of the transcript's last model change or assistant message.
+	const sessionModel = persistedSettings?.model ?? existingSession.model;
+	if (!model && sessionModel) {
+		const restored = restoreSessionModel(modelRegistry, sessionModel);
+		model = restored.model;
+		modelFallbackMessage = restored.error;
+	} else if (!model) {
 		const result = await findInitialModel({
 			scopedModels: [],
 			isContinuing: hasExistingSession,
@@ -309,11 +320,7 @@ async function createAgentSessionInternal(options: CreateAgentSessionOptions): P
 			modelRegistry,
 		});
 		model = result.model;
-		if (!model) {
-			modelFallbackMessage = formatNoModelsAvailableMessage();
-		} else if (modelFallbackMessage) {
-			modelFallbackMessage += `. Using ${model.provider}/${model.id}`;
-		}
+		if (!model) modelFallbackMessage = result.fallbackMessage ?? formatNoModelsAvailableMessage();
 	}
 
 	let thinkingLevel = options.thinkingLevel ?? (persistedSettings?.thinkingLevel as ThinkingLevel | undefined);

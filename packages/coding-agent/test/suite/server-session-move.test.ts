@@ -92,7 +92,14 @@ function userEntry(id: string, parentId: string | null, text: string): Frame {
 }
 
 function assistantEntry(id: string, parentId: string, text: string): Frame {
-	return { type: "message", id, parentId, timestamp: new Date().toISOString(), message: fauxAssistantMessage(text) };
+	// Answered by a model the headless worker has, so resuming the session restores it.
+	const message = {
+		...fauxAssistantMessage(text),
+		api: "headless-faux",
+		provider: "headless-faux",
+		model: "headless-faux-1",
+	};
+	return { type: "message", id, parentId, timestamp: new Date().toISOString(), message };
 }
 
 /** Writes an ended session transcript on the hub and indexes it, as a session closed in a terminal leaves it. */

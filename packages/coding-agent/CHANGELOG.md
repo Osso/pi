@@ -1206,6 +1206,7 @@
 - Fixed `/tree` branch summaries losing file-operation history from older messages excluded by the summary token budget.
 - Fixed a Claude bridge tool-use turn becoming `aborted` in memory when its query failed or was aborted while the tool ran. The next request then left the turn out and sent its tool result alone, which `anthropic-messages` providers reject with `unexpected tool_use_id`.
 - Fixed `close_agent` on an agent that had already finished reporting `runtime ownership unavailable`; it now says the agent already finished and has nothing to cancel.
+- Fixed a resumed session with no stored model (one that never changed model) getting an arbitrary model. It ignored its transcript and used the current default model, or, when that was unavailable, the first available provider default (for example the deprecated `opencode-go/kimi-k2.6`). It now restores the model of its last model change or assistant message, else the default model. When that model is not available, the session gets no model and the reason (`Could not restore model ...`), never another model; non-interactive modes, such as a `pi server` worker, exit with it.
 
 ### Changed
 

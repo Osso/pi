@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getModel } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
@@ -91,7 +92,8 @@ describe("worktree startup", () => {
 				authStorage: options.authStorage,
 				cwd: options.cwd,
 				diagnostics: [],
-				modelRegistry: { getAvailable: () => [] },
+				// Print mode exits without a model.
+				modelRegistry: { getAvailable: () => [getModel("anthropic", "claude-sonnet-4-5")] },
 				resourceLoader: createTestResourceLoader(),
 				settingsManager: SettingsManager.inMemory(),
 			};

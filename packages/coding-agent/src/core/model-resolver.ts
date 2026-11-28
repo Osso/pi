@@ -660,9 +660,9 @@ export interface InitialModelResult {
  * Find the initial model to use based on priority:
  * 1. CLI args (provider + model)
  * 2. First model from scoped models (if not continuing/resuming)
- * 3. Restored from session (if continuing/resuming)
- * 4. Saved default from settings
- * 5. First available model with valid API key
+ * 3. Saved default from settings
+ * 4. First available model with valid API key (new sessions only: a resumed session gets no model and a
+ *    `fallbackMessage` instead of an arbitrary one)
  */
 export async function findInitialModel(options: {
 	cliProvider?: string;
@@ -685,16 +685,9 @@ export async function findInitialModel(options: {
 		modelRegistry,
 	} = options;
 
-	let model: Model<Api> | undefined;
-	let thinkingLevel: ThinkingLevel = DEFAULT_THINKING_LEVEL;
-
 	// 1. CLI args take priority
 	if (cliProvider && cliModel) {
-		const resolved = resolveCliModel({
-			cliProvider,
-			cliModel,
-			modelRegistry,
-		});
+		const resolved = resolveCliModel({ cliProvider, cliModel, modelRegistry });
 		if (resolved.error) {
 			console.error(chalk.red(resolved.error));
 			process.exit(1);
@@ -719,31 +712,31 @@ export async function findInitialModel(options: {
 	if (defaultProvider && defaultModelId) {
 		const found = modelRegistry.find(defaultProvider, defaultModelId);
 		if (found && modelRegistry.hasConfiguredAuth(found)) {
-			model = found;
-			if (defaultThinkingLevel) {
-				thinkingLevel = defaultThinkingLevel;
-			}
-			return { model, thinkingLevel, fallbackMessage: undefined };
+			return {
+				model: found,
+				thinkingLevel: defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
+				fallbackMessage: undefined,
+			};
 		}
 	}
 
-	// 4. Try first available model with valid API key
+	if (isContinuing) {
+		const reason =
+			defaultProvider && defaultModelId
+				? `the default model ${defaultProvider}/${defaultModelId} is not available`
+				: "no default model is set";
+		return {
+			model: undefined,
+			thinkingLevel: DEFAULT_THINKING_LEVEL,
+			fallbackMessage: `Could not restore a model: the session records none and ${reason}. Select a model.`,
+		};
+	}
+
+	// 4. A known provider's default model with valid API key, else the first available model, else none
 	const availableModels = await modelRegistry.getAvailable();
-
-	if (availableModels.length > 0) {
-		// Try to find a default model from known providers
-		for (const provider of Object.keys(defaultModelPerProvider) as KnownProvider[]) {
-			const defaultId = defaultModelPerProvider[provider];
-			const match = availableModels.find((m) => m.provider === provider && m.id === defaultId);
-			if (match) {
-				return { model: match, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
-			}
-		}
-
-		// If no default found, use first available
-		return { model: availableModels[0], thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
+	for (const provider of Object.keys(defaultModelPerProvider) as KnownProvider[]) {
+		const match = availableModels.find((m) => m.provider === provider && m.id === defaultModelPerProvider[provider]);
+		if (match) return { model: match, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
 	}
-
-	// 5. No model found
-	return { model: undefined, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
+	return { model: availableModels[0], thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
 }

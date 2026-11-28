@@ -76,7 +76,6 @@ import { ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION }
 import { bindAgentSessionMutationTargetResolver, createMultiAgentExecutionCapability } from "./core/agent-session.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
 import { type AgentSessionRuntimeDiagnostic, createAgentSessionServices } from "./core/agent-session-services.ts";
-import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
 import { AuthStorage } from "./core/auth-storage.ts";
 import { DebugReplServer } from "./core/debug-repl.ts";
 import { sweepAbandonedEmptySessions } from "./core/empty-session-cleanup.ts";
@@ -1221,8 +1220,9 @@ export async function main(args: string[], options?: MainOptions) {
 		if (created.session.model && cliThinkingOverride) {
 			created.session.sessionManager.setSessionThinkingLevel(created.session.thinkingLevel);
 		}
-		// "Could not restore model x/y. Using a/b." is recomputed on /resume and /fork; every mode reports diagnostics.
-		if (created.modelFallbackMessage && created.session.model) {
+		// Why a replacement session (/resume, /fork, /new) has no model; every mode reports diagnostics. Startup reports
+		// it below: interactive mode shows it, the other modes exit with it.
+		if (created.modelFallbackMessage && !isInitialRuntime) {
 			diagnostics.push({ type: "warning", message: created.modelFallbackMessage });
 		}
 		return { ...created, services, diagnostics };
@@ -1306,8 +1306,9 @@ export async function main(args: string[], options?: MainOptions) {
 	}
 	time("createAgentSession");
 
-	if (appMode !== "interactive" && !session.model) {
-		console.error(chalk.red(formatNoModelsAvailableMessage()));
+	// Set exactly when no model was resolved: `session.model` is then the agent's "unknown" placeholder, not undefined.
+	if (appMode !== "interactive" && modelFallbackMessage) {
+		console.error(chalk.red(modelFallbackMessage));
 		process.exit(1);
 	}
 
@@ -1324,7 +1325,7 @@ export async function main(args: string[], options?: MainOptions) {
 	} else if (appMode === "interactive") {
 		const interactiveMode = new InteractiveMode(runtime, {
 			migratedProviders,
-			modelFallbackMessage: session.model ? undefined : modelFallbackMessage, // no-model login guidance only
+			modelFallbackMessage, // why the session has no model
 			autoTrustOnReloadCwd,
 			initialMessage,
 			initialImages,

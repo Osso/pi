@@ -39,7 +39,14 @@ function writeEndedSession(
 		timestamp,
 		message: { role: "user", content: [{ type: "text", text: firstMessage }], timestamp: Date.now() },
 	};
-	const assistant = { type: "message", id: "e2", parentId: "e1", timestamp, message: fauxAssistantMessage("Done.") };
+	// Answered by a model the headless worker has, so resuming the session restores it.
+	const message = {
+		...fauxAssistantMessage("Done."),
+		api: "headless-faux",
+		provider: "headless-faux",
+		model: "headless-faux-1",
+	};
+	const assistant = { type: "message", id: "e2", parentId: "e1", timestamp, message };
 	const text = `${[header, user, assistant].map((entry) => JSON.stringify(entry)).join("\n")}\n`;
 	// A sub-agent transcript is compressed, as a finished sub-agent leaves it.
 	const name = `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl${options.parent ? ".zst" : ""}`;

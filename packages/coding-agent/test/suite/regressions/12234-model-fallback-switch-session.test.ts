@@ -40,9 +40,10 @@ function createSessionWithMissingModel(projectDir: string, sessionDir: string, c
 }
 
 // Upstream #12234: "Could not restore model" was shown only at interactive startup. A /resume into a session
-// whose model is gone fell back to another model silently, and the other modes never showed it.
+// whose model is gone fell back to another model silently, and the other modes never showed it. That session now
+// gets no model instead of another one.
 describe("model fallback message", () => {
-	it("is written to stderr in RPC mode when switch_session falls back to another model", async () => {
+	it("is written to stderr in RPC mode when switch_session cannot restore the session's model", async () => {
 		const paths = createHeadlessPaths();
 		try {
 			const sessionFile = createSessionWithMissingModel(
@@ -96,8 +97,9 @@ describe("model fallback message", () => {
 
 			expect(stdout).toContain('"success":true');
 			expect(stderr).toContain(
-				"Warning: Could not restore model gone/missing-model. Using headless-faux/headless-faux-1",
+				"Warning: Could not restore model gone/missing-model: it is not in the model registry. Select a model.",
 			);
+			expect(stderr).not.toContain("Using headless-faux");
 			expect(stdout).not.toContain("Could not restore model");
 		} finally {
 			rmSync(paths.tempDir, { recursive: true, force: true });

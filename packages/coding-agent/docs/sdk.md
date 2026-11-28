@@ -441,9 +441,11 @@ const { session } = await createAgentSession({
 ```
 
 If no model is provided:
-1. Tries to restore from session (if continuing)
+1. Restores the session's model: the stored one, else that of the last model change or assistant message
 2. Uses default from settings
-3. Falls back to first available model
+3. Falls back to first available model (new sessions only)
+
+A continued session whose model is not available gets no model and a `modelFallbackMessage`, never another model.
 
 To match CLI model parsing, use the exported resolver helpers:
 
@@ -938,7 +940,7 @@ interface CreateAgentSessionResult {
   // Extensions result (for runner setup)
   extensionsResult: LoadExtensionsResult;
   
-  // Warning if session model couldn't be restored
+  // Why the session has no model: its model couldn't be restored, or none is available
   modelFallbackMessage?: string;
 }
 
