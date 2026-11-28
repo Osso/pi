@@ -1065,6 +1065,7 @@ describe("pi server process", () => {
 						hostId: "spoke-id",
 						status: "offline",
 						lastSeenAt: expect.any(String),
+						home: expect.any(String),
 					});
 					await findSession(firstId, true);
 					expect(await client.request("list_sessions", { hostId: "spoke-id" })).toMatchObject({
