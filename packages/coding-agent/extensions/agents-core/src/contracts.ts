@@ -12,7 +12,7 @@ import type { CreateAgentSessionOptions } from "../../../src/core/sdk.ts";
 import type { RuntimeMailboxAddress } from "../../../src/core/session-control-db.ts";
 import type { SessionManager } from "../../../src/core/session-manager.ts";
 import { CHILD_DISABLED_AGENT_TOOL_NAMES, SUPERVISOR_ONLY_TOOL_NAMES } from "../../../src/core/tool-capabilities.ts";
-import { normalizeRemoteHost } from "./remote-host.ts";
+import { remoteHostTarget } from "./remote-host.ts";
 
 export const checkpointSchema = Type.Union([
 	Type.Literal("next_model_call"),
@@ -38,7 +38,7 @@ export const spawnAgentSchema = Type.Object({
 	host: Type.Optional(
 		Type.String({
 			description:
-				"pi server host ID of another machine (e.g. aso); the child runs there as a fresh session, started through the server.hub.",
+				"pi server host ID of another machine (e.g. aso); the child runs there as a fresh session, started through the server.hub. This machine's host ID runs the child locally.",
 		}),
 	),
 	cwd: Type.Optional(
@@ -96,9 +96,9 @@ export function requireSpawnAgentParams(params: unknown): asserts params is Spaw
 	if (typeof input.prompt !== "string") {
 		throw new Error("spawn_agent prompt must be a string");
 	}
-	normalizeRemoteHost(input.host, "spawn_agent");
+	const remoteHost = remoteHostTarget(input.host, "spawn_agent");
 	if (input.cwd !== undefined && input.host === undefined) throw new Error("spawn_agent cwd requires host");
-	if (input.host !== undefined && input.context === "inherit") {
+	if (remoteHost !== undefined && input.context === "inherit") {
 		throw new Error('spawn_agent on another host starts a fresh session; context "inherit" is unavailable');
 	}
 }

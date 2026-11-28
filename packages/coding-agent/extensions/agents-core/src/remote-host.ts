@@ -99,11 +99,17 @@ export class HubConnection {
 }
 
 /** Validates and trims a host ID while keeping caller-specific errors. */
-export function normalizeRemoteHost(host: unknown, caller: string): string | undefined {
+function normalizeRemoteHost(host: unknown, caller: string): string | undefined {
 	if (host === undefined) return undefined;
 	if (typeof host !== "string" || !host.trim())
 		throw new Error(`${caller} host must be a non-empty pi server host ID`);
 	return host.trim();
+}
+
+/** The host to reach through the hub, or undefined when `host` is omitted or names this machine. */
+export function remoteHostTarget(host: unknown, caller: string): string | undefined {
+	const target = normalizeRemoteHost(host, caller);
+	return target === serverHostId() ? undefined : target;
 }
 
 interface RemoteToolSession {
@@ -241,8 +247,8 @@ export async function runRemoteTool(
 	params: unknown,
 	signal?: AbortSignal,
 ): Promise<unknown | undefined> {
-	const target = normalizeRemoteHost(host, toolName);
-	if (!target || target === serverHostId()) return undefined;
+	const target = remoteHostTarget(host, toolName);
+	if (!target) return undefined;
 	if (signal?.aborted) throw new Error("Remote tool call aborted");
 
 	const key = remoteToolSessionKey(ctx, target, cwd);

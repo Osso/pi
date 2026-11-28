@@ -320,6 +320,7 @@
 
 ### Fixed
 
+- `spawn_agent` with `host` set to the local host ID runs a local sub-agent (in `cwd`), as the remote tools do. Before, it started a hub worker on the same machine as a main session, so `pi server` `list_sessions` (and pi-desktop's sidebar) showed a child's explore consultation as a top-level session and again under its parent.
 - `pi server` `list_questions` no longer shows one `ask_questions` call twice when a Supervisor is configured. The RPC `questions` dialog of a call posted to the Supervisor carries `review: "supervisor"`, and the server lists that dialog with review `supervisor`, which clients do not show. The user sees the Supervisor store entry once the Supervisor escalates, and no entry while it reviews.
 - `pi server` `list_questions` gives one `ask_questions` call exactly one question ID. A server session's call is listed only as its dialog (`<sessionId>:<dialogId>`); when the Supervisor escalates it, the session emits the new RPC event `extension_ui_update` (`review: "escalated"`) and the server publishes the dialog with review `escalated`. Its Supervisor store record is no longer listed. A TUI session marks its store record `inbox: true`, and only marked records are listed.
 - A new agent or background job (e.g. a bash command moved to the background) now reaches agent-update subscribers when it appears: RPC clients get `agent_updated` at once instead of only at its next change, so they no longer show "Waiting for agents" with no agent listed.
