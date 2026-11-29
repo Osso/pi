@@ -83,9 +83,14 @@ it("refuses remote tool sessions and sub-agents on a spoke with server.allowRemo
 						const afterSpawn = await parent.waitForLlmRequest(
 							(request) => request.agentId === null && request.id !== first.id && request.id !== afterBash.id,
 						);
-						const spawnResult = JSON.stringify(afterSpawn.messages.at(-1));
-						expect(spawnResult).toContain("spawn_agent failed to construct child session");
-						expect(spawnResult).toContain(`remote_execution_refused: ${REFUSAL}`);
+						// The spawn_agent result carries the refusal; the failed agent's mailbox notice follows it.
+						const spawnMessages = JSON.stringify(afterSpawn.messages);
+						expect(spawnMessages).toContain(
+							`spawn_agent failed to construct child session: start_session failed: remote_execution_refused: ${REFUSAL}`,
+						);
+						expect(JSON.stringify(afterSpawn.messages.at(-1))).toContain(
+							`remote-child failed: start_session failed: remote_execution_refused: ${REFUSAL}`,
+						);
 						parent.respondToLlmRequest(afterSpawn.id, endTurn("Refused as expected"));
 						await parent.waitForEvent((event) => event.type === "agent_end");
 					},
