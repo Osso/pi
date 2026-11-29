@@ -77,6 +77,7 @@ export async function startDaemon(
 		hostId?: string;
 		hub?: string;
 		hubCommand?: string[];
+		allowRemoteExecution?: boolean;
 		runtimeDir?: string;
 		home?: string;
 		env?: Record<string, string>;
@@ -94,7 +95,11 @@ export async function startDaemon(
 	if (supervisorHost !== null) storedSettings.supervisor = { host: supervisorHost, sessionId: "remote-supervisor" };
 	else delete storedSettings.supervisor;
 	if (options.hub)
-		storedSettings.server = { hub: options.hub, ...(options.hubCommand ? { hubCommand: options.hubCommand } : {}) };
+		storedSettings.server = {
+			hub: options.hub,
+			...(options.hubCommand ? { hubCommand: options.hubCommand } : {}),
+			...(options.allowRemoteExecution !== undefined ? { allowRemoteExecution: options.allowRemoteExecution } : {}),
+		};
 	else delete storedSettings.server;
 	writeFileSync(settingsPath, JSON.stringify(storedSettings));
 	const { daemon, stderr } = spawnDaemon(

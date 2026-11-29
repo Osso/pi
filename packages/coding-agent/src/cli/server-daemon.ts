@@ -209,7 +209,7 @@ function startHubLink(
 		},
 		{
 			createClient: (send) => {
-				const client: Client = { send, attachments: new Map(), subscriptions: new Set() };
+				const client: Client = { send, attachments: new Map(), subscriptions: new Set(), viaHubLink: true };
 				clients.add(client);
 				return client;
 			},
@@ -269,6 +269,7 @@ export async function runServer(): Promise<void> {
 		revisions,
 		publishUpdates: createUpdatePublisher(workers, clients, revisions),
 		hub,
+		allowRemoteExecution: serverSettings?.allowRemoteExecution !== false,
 	};
 	const requester = hubName && !hub ? new LinkRequester() : undefined;
 	state.hubRequest = hub ? createLocalHubRequest(state) : requester?.request;

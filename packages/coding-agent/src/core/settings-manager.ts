@@ -108,7 +108,8 @@ export type PackageSource =
 	  };
 
 export interface Settings {
-	server?: { hub?: string; hubCommand?: string[] };
+	/** `allowRemoteExecution: false`: refuse tool sessions and sub-agents that other machines start through the hub. */
+	server?: { hub?: string; hubCommand?: string[]; allowRemoteExecution?: boolean };
 	/** Interactive Supervisor session; `host` when remote; `tasksUrl`: llm-tasks server whose due tasks it delivers. */
 	supervisor?: { sessionId?: string; host?: string; tasksUrl?: string };
 	lastChangelogVersion?: string;

@@ -99,6 +99,8 @@ export type Client = {
 	subscriptions: Set<Subscription>;
 	/** Set on the hub: the handle used to forward this client's frames to spokes. */
 	hubClient?: HubClient;
+	/** Set on a spoke: this client is a hub connection, so its frames come from another machine. */
+	viaHubLink?: true;
 };
 export type RevisionCounters = { sessions: number; questions: number };
 
@@ -110,6 +112,8 @@ export type ServerState = {
 	hub?: ServerHub;
 	/** Sends a frame through the hub to another machine; absent on a server without `server.hub`. */
 	hubRequest?: HubRequest;
+	/** `server.allowRemoteExecution`: false refuses tool sessions and sub-agents that arrive over the hub link. */
+	allowRemoteExecution: boolean;
 };
 
 export type CommandContext = ServerState & {
@@ -272,7 +276,19 @@ async function registerStartedWorker(
 	}
 }
 
-async function handleStartSession({ frame, workers, respond, fail }: CommandContext): Promise<void> {
+async function handleStartSession({
+	frame,
+	client,
+	workers,
+	allowRemoteExecution,
+	respond,
+	fail,
+}: CommandContext): Promise<void> {
+	if (client.viaHubLink && !allowRemoteExecution && (frame.toolSession === true || frame.parent !== undefined))
+		return fail(
+			"remote_execution_refused",
+			`${serverHostId()} refuses remote tools and sub-agents (server.allowRemoteExecution is false)`,
+		);
 	const request = validateSessionStart(frame, workers, fail);
 	if (!request) return;
 	const name = typeof frame.name === "string" ? frame.name : undefined;

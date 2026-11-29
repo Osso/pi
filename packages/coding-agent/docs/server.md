@@ -90,12 +90,31 @@ An offline spoke keeps its last snapshot on the hub until it reconnects. The hub
 - The child is a fresh session on that machine, with its default model and tools; `context: "inherit"` is refused. Because of `parent`, the target starts the worker with `--subagent-of pi-host://<hostId>/<sessionId>/<agentId>`: its session metadata has `is_subagent = 1` and that reference as `parent_session_path` (also the transcript header's `parentSession`). So the target's `list_sessions`, `session_updated`, and `pi -r` do not show it; it shows once, as an agent of the parent session. `start_session` with `resumeSessionId`, `attach_session`, `session_rpc`, and `stop_session` still answer for it, and the target server reopens it after a restart. `delete_session`, `rename_session`, `archive_session`, and `move_session` fail with `not_found` for it; the idle archive compresses its transcript like any other. Its assignment ends with the parent's session ID and host, so it can use `send_agent_message` with `toHost` over the [relay](../../../docs/specs/multi-agent.md#cross-host-messaging) before it finishes.
 - The agent records `transcript: { host, sessionId }` and no local path. When the parent restarts, the worker keeps running; the restarted parent attaches to it again, does not prompt it again, and waits until it is idle. `close_agent` sends `abort` to the worker.
 - `steer_agent` is not delivered to a remote child.
+- A target with `server.allowRemoteExecution: false` refuses the child; see [Refusing remote execution](#refusing-remote-execution).
 
 ### Running tools on another machine
 
 The `bash`, `pyrun_eval`, and `browser-cli` tools accept `host` with a pi server host ID. Omit `host`, or set it to the local host ID, to keep the existing local execution path. `bash` and `pyrun_eval` also accept `cwd` for the remote worker; it defaults to the caller's current working directory. The target machine must have the requested tool available, including its executable dependencies.
 
-Remote tool calls use the same hub connection as remote agents. The first call from a session agent to a host and `cwd` sends `start_session` to the target with `hostId`, `cwd`, and `toolSession: true` and attaches in control mode; each call then sends `session_rpc` with `call_tool`, and the tool result returns in the RPC response. `browser-cli` has no `cwd`: its remote session starts in the target's home directory (`start_session` takes `cwd: "~"` as the server machine's home). Later calls from the same agent to the same host and `cwd` reuse that remote session, so remote state carries over between calls: the `browser-cli` tab, and Pyrun `session_id` ctx. The remote session is stopped with `stop_session` when the local session ends, or when a call is aborted (which ends the remote tool) or fails; the next call then starts a new one. Unknown or offline host IDs return a `machine_offline` error. A tool session is not in `list_sessions` or `session_updated` and is not reopened after a server restart; `start_session`, `attach_session`, `session_rpc`, and `stop_session` still answer for it.
+Remote tool calls use the same hub connection as remote agents. The first call from a session agent to a host and `cwd` sends `start_session` to the target with `hostId`, `cwd`, and `toolSession: true` and attaches in control mode; each call then sends `session_rpc` with `call_tool`, and the tool result returns in the RPC response. `browser-cli` has no `cwd`: its remote session starts in the target's home directory (`start_session` takes `cwd: "~"` as the server machine's home). Later calls from the same agent to the same host and `cwd` reuse that remote session, so remote state carries over between calls: the `browser-cli` tab, and Pyrun `session_id` ctx. The remote session is stopped with `stop_session` when the local session ends, or when a call is aborted (which ends the remote tool) or fails; the next call then starts a new one. Unknown or offline host IDs return a `machine_offline` error. A tool session is not in `list_sessions` or `session_updated` and is not reopened after a server restart; `start_session`, `attach_session`, `session_rpc`, and `stop_session` still answer for it. A target with `server.allowRemoteExecution: false` refuses the call; see [Refusing remote execution](#refusing-remote-execution).
+
+### Refusing remote execution
+
+Set `server.allowRemoteExecution` to `false` on a spoke so that other machines cannot run tools or sub-agents on it:
+
+```json
+{ "server": { "hub": "agent-server", "allowRemoteExecution": false } }
+```
+
+The spoke then refuses a `start_session` that arrives over its hub link with `toolSession: true` or `parent`. The error code is `remote_execution_refused` and the message is `<hostId> refuses remote tools and sub-agents (server.allowRemoteExecution is false)`. The remote `bash`, `pyrun_eval`, or `browser-cli` call, or the `spawn_agent` call, returns that error as its result and does not retry. The default is `true`. The server reads the setting when it starts.
+
+The setting does not change:
+
+- Local clients of the spoke and its own sessions, including their tools and sub-agents on other machines.
+- Other commands that arrive over the hub link: listing, attaching, prompting, starting and resuming normal sessions, answering questions, and moving sessions.
+- Cross-host messages (`send_agent_message` with `toHost`, the relay).
+
+On the hub the setting has no effect, because spokes do not send `start_session` to the hub.
 
 ### Moving a session to another machine
 
