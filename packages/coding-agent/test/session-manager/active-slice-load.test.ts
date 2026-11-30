@@ -252,6 +252,48 @@ describe("active slice session loading", () => {
 		expect(session.getEntries().map((entry) => entry.id)).toEqual(["kept-1", "compaction-1", "after-1"]);
 	});
 
+	it("keeps legacy cwd metadata authoritative when the transcript has cwd_changed", () => {
+		const file = join(tempDir, "legacy-cwd.jsonl");
+		const controlDbPath = join(tempDir, "control.sqlite");
+		const indexedCwd = join(tempDir, "indexed-cwd");
+		const entries = [
+			{
+				type: "session",
+				version: 2,
+				id: "legacy-session",
+				timestamp: "2025-01-01T00:00:00Z",
+				cwd: "/tmp",
+			},
+			messageEntry("old-1", null, "old"),
+			{
+				type: "custom_message",
+				id: "cwd-change",
+				parentId: "old-1",
+				timestamp: "2025-01-01T00:00:01Z",
+				customType: "cwd_changed",
+				content: "Working directory changed.",
+				details: { previousCwd: "/tmp", cwd: "/legacy-cwd" },
+				display: true,
+			},
+			messageEntry("new-1", "cwd-change", "new"),
+		];
+		writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+		writeSessionMetadata(controlDbPath, {
+			sessionPath: file,
+			id: "legacy-session",
+			cwd: indexedCwd,
+			createdAt: "2025-01-01T00:00:00.000Z",
+			modifiedAt: "2025-01-01T00:00:03.000Z",
+			messageCount: 2,
+			firstMessage: "old",
+		});
+
+		const session = SessionManager.open(file, tempDir, undefined, controlDbPath);
+
+		expect(session.getCwd()).toBe(indexedCwd);
+		expect(session.getEntries().map((entry) => entry.id)).toContain("cwd-change");
+	});
+
 	it("restores an explicit SQLite name clear without making the session autoname eligible", () => {
 		const controlDbPath = join(tempDir, "control.sqlite");
 		const file = join(tempDir, "cleared.jsonl");
