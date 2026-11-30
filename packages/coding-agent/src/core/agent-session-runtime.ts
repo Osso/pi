@@ -312,8 +312,8 @@ export class AgentSessionRuntime {
 		const controlDbPath = this.session.sessionManager.getMetadataControlDbPath();
 		if (!controlDbPath) throw new Error("Current session has no control database path");
 		const restoredSessionPath = restoreArchivedSession(controlDbPath, sessionPath);
-		const sessionManager = SessionManager.open(restoredSessionPath, undefined, options?.cwdOverride);
-		sessionManager.setMetadataControlDbPath(controlDbPath);
+		const sessionManager = SessionManager.open(restoredSessionPath, undefined, options?.cwdOverride, controlDbPath);
+		sessionManager.setMetadataControlDbPath(controlDbPath, { cwdOverride: options?.cwdOverride });
 		assertSessionCwdExists(sessionManager, this.cwd);
 		assertMainSessionRuntimeAvailable(controlDbPath, sessionManager.getSessionId());
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
@@ -462,6 +462,7 @@ export class AgentSessionRuntime {
 						currentSessionFile,
 						currentSessionManager.getSessionDir(),
 						currentSessionManager.getCwd(),
+						currentSessionManager.getMetadataControlDbPath(),
 					)
 				: currentSessionManager;
 
@@ -585,7 +586,12 @@ export class AgentSessionRuntime {
 				return { cancelled: false, selectedText };
 			}
 
-			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
+			const sessionManager = SessionManager.open(
+				currentSessionFile,
+				sessionDir,
+				this.cwd,
+				this.session.sessionManager.getMetadataControlDbPath(),
+			);
 			const forkedSessionPath = sessionManager.createBranchedSession(targetLeafId);
 			if (!forkedSessionPath) {
 				throw new Error("Failed to create forked session");
@@ -652,7 +658,12 @@ export class AgentSessionRuntime {
 		const previousSessionFile = this.session.sessionFile;
 		this.copyImportedSession(resolvedPath, destinationPath);
 
-		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
+		const sessionManager = SessionManager.open(
+			destinationPath,
+			sessionDir,
+			cwdOverride,
+			this.session.sessionManager.getMetadataControlDbPath(),
+		);
 		try {
 			assertSessionCwdExists(sessionManager, this.cwd);
 		} catch (error) {

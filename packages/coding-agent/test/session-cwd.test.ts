@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "../src/core/agent-session-runtime.ts";
-import { getMissingSessionCwdIssue, MissingSessionCwdError } from "../src/core/session-cwd.ts";
+import { getMissingSessionCwdIssue, MissingSessionCwdError, reopenSessionWithCwd } from "../src/core/session-cwd.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 
 function createTempDir(name: string): string {
@@ -77,6 +77,36 @@ describe("session cwd handling", () => {
 		const sessionManager = SessionManager.open(sessionFile, undefined, fallbackCwd);
 		expect(sessionManager.getCwd()).toBe(fallbackCwd);
 		expect(getMissingSessionCwdIssue(sessionManager, fallbackCwd)).toBeUndefined();
+	});
+
+	it("preserves the selected cwd when reopening with persisted metadata", () => {
+		const root = createTempDir("pi-session-cwd-reopen");
+		const selectedCwd = join(root, "selected");
+		const metadataCwd = join(root, "metadata");
+		const sessionDir = createTempDir("pi-session-cwd-reopen-session-dir");
+		const sessionFile = join(sessionDir, "session.jsonl");
+		const controlDbPath = join(root, "control.sqlite");
+		mkdirSync(selectedCwd);
+		mkdirSync(metadataCwd);
+		cleanupPaths.push(root, sessionDir);
+		writeSessionFile(sessionFile, join(root, "missing"));
+
+		const originalSession = SessionManager.open(sessionFile);
+		originalSession.setMetadataControlDbPath(controlDbPath, { cwdOverride: metadataCwd });
+
+		const reopenedSession = reopenSessionWithCwd(
+			{
+				sessionFile,
+				sessionCwd: join(root, "missing"),
+				fallbackCwd: selectedCwd,
+			},
+			undefined,
+			selectedCwd,
+			controlDbPath,
+		);
+
+		expect(reopenedSession.getCwd()).toBe(selectedCwd);
+		expect(reopenedSession.getMetadataControlDbPath()).toBe(controlDbPath);
 	});
 
 	it("throws a controlled error before runtime creation when the stored cwd is missing", async () => {

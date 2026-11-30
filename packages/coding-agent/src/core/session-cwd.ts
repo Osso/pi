@@ -56,7 +56,7 @@ export function reopenSessionWithCwd(
 	controlDbPath: string,
 ): SessionManager {
 	if (!issue.sessionFile) throw new Error("Cannot reopen a session without a session file");
-	const sessionManager = SessionManager.open(issue.sessionFile, sessionDir, selectedCwd);
+	const sessionManager = SessionManager.open(issue.sessionFile, sessionDir, selectedCwd, controlDbPath);
 	sessionManager.setMetadataControlDbPath(controlDbPath, { cwdOverride: selectedCwd });
 	return sessionManager;
 }
