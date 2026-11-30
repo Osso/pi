@@ -161,8 +161,8 @@ export function writeSessionModel(controlDbPath: string, sessionPath: string, pr
 		db.prepare(
 			`UPDATE session_metadata
 			 SET model_provider = ?, model_id = ?, updated_at = ?
-			 WHERE session_path = ?`,
-		).run(provider, modelId, new Date().toISOString(), sessionPath);
+			 WHERE session_path = ? AND (model_provider IS NOT ? OR model_id IS NOT ?)`,
+		).run(provider, modelId, new Date().toISOString(), sessionPath, provider, modelId);
 	});
 }
 

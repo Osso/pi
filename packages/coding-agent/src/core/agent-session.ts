@@ -1105,6 +1105,7 @@ export class AgentSession {
 	private _trackCompletedAssistantMessage(message: AssistantMessage): void {
 		this._lastAssistantMessage = message;
 		this._writeLastAssistantControlMessage(message);
+		if (this.model) this.sessionManager.setSessionModel(this.model.provider, this.model.id);
 		this._trackDuplicateAssistantTurn(message);
 		const overflowed = isContextOverflow(message, this.model?.contextWindow ?? 0);
 		if (message.stopReason !== "error" && !overflowed) this._overflowRecoveryAttempted = false;
@@ -1519,7 +1520,6 @@ export class AgentSession {
 	private _writeLastAssistantControlMessage(message: AssistantMessage): void {
 		const content = getAssistantMessageText(message).trim();
 		if (!content) return;
-
 		writeLastMessage(this._controlDbPath, { role: "assistant", content });
 	}
 

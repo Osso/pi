@@ -49,6 +49,8 @@ export type ServerSessionSummary = {
 	attachment: "rpc" | "terminal" | "none";
 	runtimeInstanceId?: string;
 	sessionPath?: string;
+	/** `"<provider>/<modelId>"` of the main thread, once the session records one; absent before that. */
+	model?: string;
 	/** Non-terminal sub-agents of a session that is not ended; absent when there are none. */
 	agents?: ServerSessionAgent[];
 	/** The configured Supervisor session (`supervisor.sessionId`); absent on other sessions. */

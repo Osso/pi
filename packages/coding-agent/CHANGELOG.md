@@ -40,6 +40,8 @@
 
 ### Added
 
+- `pi server` session summaries (`list_sessions`, `session_updated`) carry `model`, the main thread's `"<provider>/<modelId>"`. A session that runs its default model now records it at its first answer.
+
 - `pi server` machines report their CPU and memory load: `list_machines` and `machine_updated` entries carry `load: { cpu, memory }` (whole percents) while the machine is online, refreshed every 5 seconds; spokes send it to the hub with a `link_load` frame.
 - `pi server` adds the `server.allowRemoteExecution` setting (default `true`). With `false`, a spoke refuses a `start_session` from its hub link that has `toolSession: true` or `parent` with `remote_execution_refused`, so other machines cannot run `bash`, `pyrun_eval`, or `browser-cli` with `host`, or `spawn_agent` with `host`, on it. Local clients, normal sessions through the hub, and cross-host messages are unchanged. See [docs/server.md](docs/server.md#refusing-remote-execution).
 - `pi server` adds `list_archived_sessions { hostId? }`, which returns a machine's archived main sessions (newest first, at most 500) as `list_sessions` entries, and `unarchive_session { hostId?, sessionId }`, which restores one as `pi -r` does: it returns to `list_sessions` (with a `session_updated` event) and resumes with `start_session`. See [docs/server.md](docs/server.md#protocol-v1).

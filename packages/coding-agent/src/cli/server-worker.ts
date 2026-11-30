@@ -42,7 +42,9 @@ function summarizeEntries(
 	);
 	return entries.map((entry) => {
 		const worker = owned.get(entry.sessionId);
-		const firstMessage = resumable.get(entry.sessionId)?.firstMessage;
+		const metadata = resumable.get(entry.sessionId);
+		const firstMessage = metadata?.firstMessage;
+		const model = metadata?.modelId ? `${metadata.modelProvider}/${metadata.modelId}` : undefined;
 		const sessionAgents = entry.status === "ended" ? undefined : agents.get(entry.sessionPath);
 		return {
 			...(firstMessage ? { firstMessage } : {}),
@@ -58,6 +60,7 @@ function summarizeEntries(
 			attachment: worker ? "rpc" : entry.status === "running" || entry.status === "idle" ? "terminal" : "none",
 			...(worker ? { runtimeInstanceId: worker.runtimeInstanceId } : {}),
 			sessionPath: entry.sessionPath,
+			...(model ? { model } : {}),
 			...(sessionAgents ? { agents: sessionAgents } : {}),
 			...(entry.sessionId === supervisorId ? { supervisor: true as const } : {}),
 		};
