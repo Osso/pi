@@ -53,8 +53,10 @@ in [docs/wiki/systems/multi-agent.md](../wiki/systems/multi-agent.md) and
 - [x] Store the current session cwd, model provider/model ID, and thinking level in the
       session metadata row. Resume and restart treat these values as authoritative; ordinary
       metadata snapshots preserve them when callers update unrelated fields, and model/thinking
-      changes do not append new JSONL setting entries. Existing sessions without these values
-      use configured defaults; no existing-session settings backfill runs.
+      changes do not append new JSONL setting entries. When the current cwd is known in the control
+      DB, startup restores it without searching history before the latest compaction. Without that
+      metadata, restore retains the existing transcript-based cwd behavior. Existing sessions without
+      model or thinking values use configured defaults; no existing-session settings backfill runs.
 - [x] Session-listing metadata is maintained incrementally: appended entries fold into a
       per-session accumulator (rebuilt only after wholesale entry replacement such as resume,
       branch, or new session), and entries that cannot change session metadata (custom entries,
@@ -268,6 +270,7 @@ in [docs/wiki/systems/multi-agent.md](../wiki/systems/multi-agent.md) and
   current value or an explicit clear in `session_metadata.name`. Active-session changes
   update runtime state and emit `session_info_changed`; the clear survives restart and
   blocks automatic renaming.
+- [x] Opening the session picker opens it once per request.
 - [x] Session restore lists show named sessions first in Current Folder and All
   scopes, including threaded restore mode; Archived scope preserves recent
   ordering; all scopes display session names and support clearing a selected
