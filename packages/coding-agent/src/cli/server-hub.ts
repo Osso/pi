@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { createLoadSampler, LOAD_INTERVAL_MS, type MachineLoad } from "./server-load.ts";
 import { serverHostId } from "./server-wire.ts";
 
 type Frame = Record<string, unknown>;
@@ -16,6 +17,8 @@ export type HubLink = {
 	write: (frame: Frame) => void;
 	online: boolean;
 	lastSeenAt: string;
+	/** The spoke's latest `link_load`; absent until one arrives (or from an older pi). */
+	load?: MachineLoad;
 	nextId: number;
 	pending: Map<string, Pending>;
 	sessions: Map<string, Frame>;
@@ -50,9 +53,32 @@ export class ServerHub {
 	private readonly clients = new Map<string, HubClient>();
 	private readonly listeners = new Set<(frame: Frame) => void>();
 	private nextClientNumber = 0;
+	private readonly sampleLoad = createLoadSampler();
+	private ownLoad: MachineLoad = this.sampleLoad();
+	private loadTimer: NodeJS.Timeout | undefined;
 
 	constructor(hostId = serverHostId()) {
 		this.hostId = hostId;
+	}
+
+	/** Samples the hub's own load every LOAD_INTERVAL_MS and publishes it as a machine_updated. */
+	startLoadSampling(): void {
+		this.loadTimer ??= setInterval(() => {
+			this.ownLoad = this.sampleLoad();
+			this.publish({ type: "machine_updated", machine: this.ownMachine() });
+		}, LOAD_INTERVAL_MS);
+	}
+
+	stopLoadSampling(): void {
+		clearInterval(this.loadTimer);
+		this.loadTimer = undefined;
+	}
+
+	/** A spoke's `link_load`: kept on its link and published to hub clients. */
+	setLoad(link: HubLink, load: MachineLoad): void {
+		if (this.links.get(link.hostId) !== link || !link.online) return;
+		link.load = load;
+		this.publishMachine(link);
 	}
 
 	/** Receives hub-wide events: machine_updated, snapshot changes from spokes, and resync_required. */
@@ -121,10 +147,17 @@ export class ServerHub {
 	}
 
 	machines(): Frame[] {
-		return [
-			{ hostId: this.hostId, status: "online", lastSeenAt: new Date().toISOString(), home: homedir() },
-			...[...this.links.values()].map((link) => this.machine(link)),
-		];
+		return [this.ownMachine(), ...[...this.links.values()].map((link) => this.machine(link))];
+	}
+
+	private ownMachine(): Frame {
+		return {
+			hostId: this.hostId,
+			status: "online",
+			lastSeenAt: new Date().toISOString(),
+			home: homedir(),
+			load: this.ownLoad,
+		};
 	}
 
 	/** Forwards a client frame to the spoke named by its hostId; false when that spoke is not online. */
@@ -212,6 +245,7 @@ export class ServerHub {
 			lastSeenAt: link.lastSeenAt,
 			...(link.home !== undefined ? { home: link.home } : {}),
 			...(link.online ? { serverInstanceId: link.serverInstanceId } : {}),
+			...(link.online && link.load ? { load: link.load } : {}),
 		};
 	}
 

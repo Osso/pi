@@ -18,6 +18,7 @@ import {
 import { type HubLink, ServerHub } from "./server-hub.ts";
 import { createLinkRequestHandler, createLocalHubRequest, LinkRequester } from "./server-hub-requests.ts";
 import { removeStaleSocket } from "./server-launch.ts";
+import { createLoadSampler, LOAD_INTERVAL_MS, parseLoad } from "./server-load.ts";
 import { questionUpdates } from "./server-question-utils.ts";
 import { startLinkRelay } from "./server-relay.ts";
 import { startSpokeLink } from "./server-spoke-link.ts";
@@ -170,6 +171,7 @@ function acceptConnection(socket: Socket, state: ServerState, clients: Set<Clien
 	const onFrame = (frame: Record<string, unknown>) => {
 		if (link && frame.type === "relay") return relay?.receive(frame);
 		if (link && frame.type === "link_request") return linkRequests?.receive(frame);
+		if (link && frame.type === "link_load") return acceptLoad(hub, link, frame.load);
 		if (link) return hub?.accept(link, frame);
 		if (frame.type !== "link_hello") return void handleCommand(frame, client, state);
 		link = registerLink(frame, send, hub);
@@ -190,6 +192,22 @@ function acceptConnection(socket: Socket, state: ServerState, clients: Set<Clien
 	});
 }
 
+/** A spoke's `link_load`; a malformed one is logged and dropped. */
+function acceptLoad(hub: ServerHub | undefined, link: HubLink, value: unknown): void {
+	const load = parseLoad(value);
+	if (load) hub?.setLoad(link, load);
+	else console.error(`pi server hub: invalid link_load from ${link.hostId}: ${JSON.stringify(value)}`);
+}
+
+/** Sends this machine's load to the hub now and every LOAD_INTERVAL_MS; returns the stop function. */
+function startLoadReports(write: (frame: Record<string, unknown>) => void): () => void {
+	const sample = createLoadSampler();
+	const report = () => write({ type: "link_load", load: sample() });
+	report();
+	const timer = setInterval(report, LOAD_INTERVAL_MS);
+	return () => clearInterval(timer);
+}
+
 /** On a spoke: one local client per hub connection, carried over the outbound link. */
 function startHubLink(
 	command: string[],
@@ -198,6 +216,7 @@ function startHubLink(
 	requester: LinkRequester,
 ): () => void {
 	let relay: ReturnType<typeof startLinkRelay> | undefined;
+	let stopLoadReports: (() => void) | undefined;
 	return startSpokeLink<Client>(
 		command,
 		{
@@ -222,9 +241,13 @@ function startHubLink(
 				relay?.stop();
 				relay = startLinkRelay("spoke", hubHostId, write);
 				requester.open(write);
+				stopLoadReports?.();
+				stopLoadReports = startLoadReports(write);
 			},
 			linkFrame: (frame) => (frame.type === "link_reply" ? requester.receive(frame) : relay?.receive(frame)),
 			closed: () => {
+				stopLoadReports?.();
+				stopLoadReports = undefined;
 				relay?.stop();
 				relay = undefined;
 				requester.close();
@@ -289,6 +312,7 @@ export async function runServer(): Promise<void> {
 	});
 	chmodSync(path, SOCKET_MODE);
 	const updateTimer = setInterval(state.publishUpdates, 500);
+	hub?.startLoadSampling();
 	restoreOwnedSessions(workers).catch((error) =>
 		console.error(`pi server: reopening owned sessions failed: ${errorMessage(error)}`),
 	);
@@ -299,6 +323,7 @@ export async function runServer(): Promise<void> {
 	const close = () => {
 		stopHubLink?.();
 		clearInterval(updateTimer);
+		hub?.stopLoadSampling();
 		for (const worker of workers.values()) worker.child.kill("SIGTERM");
 		server.close();
 		for (const socket of sockets) socket.destroy();

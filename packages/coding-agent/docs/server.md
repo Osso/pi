@@ -73,7 +73,7 @@ Client frames take an optional `hostId`.
 
 ### Machines and aggregated lists
 
-`list_machines` returns `{ machines: [{ hostId, status: "online"|"offline", lastSeenAt, home?, serverInstanceId? }] }`, with the hub first. `home` is the machine's home directory; it stays while the machine is offline, and it is absent for a spoke whose `link_hello` has none (an older pi). `serverInstanceId` is present only while the machine is online. The request subscribes the connection to `{ "type":"machine_updated", "machine": { hostId, status, lastSeenAt, home?, serverInstanceId? } }`.
+`list_machines` returns `{ machines: [{ hostId, status: "online"|"offline", lastSeenAt, home?, serverInstanceId?, load? }] }`, with the hub first. `home` is the machine's home directory; it stays while the machine is offline, and it is absent for a spoke whose `link_hello` has none (an older pi). `serverInstanceId` is present only while the machine is online. `load` is `{ cpu, memory }`, whole percents: CPU busy over the last 5 seconds and memory in use (total minus available). It is present only while the machine is online: the hub samples its own every 5 seconds, and a spoke sends `{ "type":"link_load", "load": { cpu, memory } }` over its link when the hub accepts it and every 5 seconds after (an older spoke sends none). The request subscribes the connection to `{ "type":"machine_updated", "machine": { hostId, status, lastSeenAt, home?, serverInstanceId?, load? } }`, sent on every status change and every load sample.
 
 On the hub, every entry in `list_sessions` and `list_questions` has `hostId`.
 
