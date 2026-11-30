@@ -626,34 +626,23 @@ interface LoadedCurrentVersionSession {
 	hasActiveSlice?: boolean;
 }
 
-function loadCurrentVersionEntriesFromFile(
-	filePath: string,
-	header: SessionHeader,
-	hasAuthoritativeCwd: boolean,
-): LoadedCurrentVersionSession {
-	const fd = openSync(filePath, "r");
-	try {
-		const loaded = readCurrentVersionSessionEntries(fd, statSync(filePath).size, filePath, hasAuthoritativeCwd);
-		// An uncompacted tree needs its inactive branches too. Defer their payloads
-		// until we know there is no cutoff; linear histories need no second read.
-		if (!loaded) return { fileEntries: loadEntriesFromFile(filePath) };
-		return {
-			fileEntries: [header, ...loaded.entries],
-			precedingCwd: loaded.precedingCwd,
-			hasActiveSlice: loaded.hasActiveSlice,
-		};
-	} finally {
-		closeSync(fd);
-	}
-}
-
 function loadSessionFileEntries(filePath: string, hasAuthoritativeCwd = false): LoadedCurrentVersionSession {
 	return withSeekableSessionTranscript(filePath, (plain) => {
 		const header = readSessionHeader(plain);
-		if (header?.version === CURRENT_SESSION_VERSION) {
-			return loadCurrentVersionEntriesFromFile(plain, header, hasAuthoritativeCwd);
+		if (header?.version !== CURRENT_SESSION_VERSION) return { fileEntries: loadEntriesFromFile(plain) };
+		const fd = openSync(plain, "r");
+		try {
+			const loaded = readCurrentVersionSessionEntries(fd, statSync(plain).size, plain, hasAuthoritativeCwd);
+			// An uncompacted tree needs inactive branches too. Load them only when there is no cutoff.
+			if (!loaded) return { fileEntries: loadEntriesFromFile(plain) };
+			return {
+				fileEntries: [header, ...loaded.entries],
+				precedingCwd: loaded.precedingCwd,
+				hasActiveSlice: loaded.hasActiveSlice,
+			};
+		} finally {
+			closeSync(fd);
 		}
-		return { fileEntries: loadEntriesFromFile(plain) };
 	});
 }
 
@@ -1010,8 +999,9 @@ export class SessionManager {
 		assertUnarchivedSessionFile(this.sessionFile);
 		this.resetSessionNameState();
 		if (existsSync(this.sessionFile)) {
-			const metadata =
-				this.metadataControlDbPath && readSessionMetadata(this.metadataControlDbPath, this.sessionFile);
+			const metadata = this.metadataControlDbPath
+				? readSessionMetadata(this.metadataControlDbPath, this.sessionFile)
+				: undefined;
 			const loaded = loadSessionFileEntries(this.sessionFile, metadata?.cwd !== undefined);
 			this.fileEntries = loaded.fileEntries;
 			if (loaded.precedingCwd) this.cwd = resolvePath(loaded.precedingCwd);
@@ -1960,7 +1950,7 @@ export class SessionManager {
 	/** Open a transcript for inspection without restoring archives or writing migrations. */
 	static openReadOnly(path: string, sessionDir?: string, controlDbPath?: string): SessionManager {
 		const source = readSessionTranscriptPath(resolvePath(path));
-		const metadata = controlDbPath && readSessionMetadata(controlDbPath, source);
+		const metadata = controlDbPath ? readSessionMetadata(controlDbPath, source) : undefined;
 		const loaded = loadSessionFileEntries(source, metadata?.cwd !== undefined);
 		const header = loaded.fileEntries[0];
 		if (header?.type !== "session") throw new Error(`Invalid session file: ${source}`);
