@@ -313,7 +313,7 @@ export class AgentSessionRuntime {
 		if (!controlDbPath) throw new Error("Current session has no control database path");
 		const restoredSessionPath = restoreArchivedSession(controlDbPath, sessionPath);
 		const sessionManager = SessionManager.open(restoredSessionPath, undefined, options?.cwdOverride, controlDbPath);
-		sessionManager.setMetadataControlDbPath(controlDbPath, { cwdOverride: options?.cwdOverride });
+		sessionManager.setMetadataControlDbPath(controlDbPath);
 		assertSessionCwdExists(sessionManager, this.cwd);
 		assertMainSessionRuntimeAvailable(controlDbPath, sessionManager.getSessionId());
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
@@ -586,12 +586,7 @@ export class AgentSessionRuntime {
 				return { cancelled: false, selectedText };
 			}
 
-			const sessionManager = SessionManager.open(
-				currentSessionFile,
-				sessionDir,
-				this.cwd,
-				this.session.sessionManager.getMetadataControlDbPath(),
-			);
+			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
 			const forkedSessionPath = sessionManager.createBranchedSession(targetLeafId);
 			if (!forkedSessionPath) {
 				throw new Error("Failed to create forked session");
@@ -657,13 +652,7 @@ export class AgentSessionRuntime {
 
 		const previousSessionFile = this.session.sessionFile;
 		this.copyImportedSession(resolvedPath, destinationPath);
-
-		const sessionManager = SessionManager.open(
-			destinationPath,
-			sessionDir,
-			cwdOverride,
-			this.session.sessionManager.getMetadataControlDbPath(),
-		);
+		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
 		try {
 			assertSessionCwdExists(sessionManager, this.cwd);
 		} catch (error) {
