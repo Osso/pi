@@ -431,7 +431,7 @@ async function createSessionManager(
 	if (parsed.resume) {
 		if (!process.stdin.isTTY) throw new Error("--resume needs an interactive terminal; pass --session <id> instead");
 		try {
-			const selectedPath = await selectSession(
+			const selectedSession = await selectSession(
 				(onProgress) => SessionManager.list(cwd, sessionDir, onProgress, controlDbPath),
 				(onProgress) => SessionManager.listAll(sessionDir, onProgress, controlDbPath),
 				settingsManager,
@@ -439,16 +439,16 @@ async function createSessionManager(
 				(onProgress) => SessionManager.listArchived(sessionDir, onProgress, controlDbPath),
 				(selectedPath) => {
 					const restoredPath = controlDbPath ? restoreArchivedSession(controlDbPath, selectedPath) : selectedPath;
-					const selectedSession = SessionManager.open(restoredPath, sessionDir);
-					if (controlDbPath) assertMainSessionRuntimeAvailable(controlDbPath, selectedSession.getSessionId());
+					const session = SessionManager.open(restoredPath, sessionDir, undefined, controlDbPath);
+					if (controlDbPath) assertMainSessionRuntimeAvailable(controlDbPath, session.getSessionId());
+					return session;
 				},
 			);
-			if (!selectedPath) {
+			if (!selectedSession) {
 				console.log(chalk.dim("No session selected"));
 				process.exit(0);
 			}
-			const resumedPath = controlDbPath ? restoreArchivedSession(controlDbPath, selectedPath) : selectedPath;
-			return SessionManager.open(resumedPath, sessionDir);
+			return selectedSession;
 		} finally {
 			stopThemeWatcher();
 		}
@@ -461,7 +461,7 @@ async function createSessionManager(
 	if (parsed.sessionId) {
 		const existingSession = await findLocalSessionByExactId(parsed.sessionId, cwd, sessionDir, controlDbPath);
 		if (existingSession) {
-			return SessionManager.open(existingSession.path, sessionDir);
+			return SessionManager.open(existingSession.path, sessionDir, undefined, controlDbPath);
 		}
 	}
 

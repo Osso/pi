@@ -11,17 +11,32 @@ import { SessionSelectorComponent } from "../modes/interactive/components/sessio
 import { createStartupTui, startStartupTui } from "./startup-ui.ts";
 
 type SessionsLoader = (onProgress?: SessionListProgress) => Promise<SessionInfo[]>;
-type SelectionValidator = (sessionPath: string) => void;
+type SelectionValidator<T> = (sessionPath: string) => T;
 
-/** Show TUI session selector and return selected session path or null if cancelled */
-export async function selectSession(
+/** Show TUI session selector and return the validated selection, or null if cancelled. */
+export function selectSession(
 	currentSessionsLoader: SessionsLoader,
 	allSessionsLoader: SessionsLoader,
 	settingsManager: SettingsManager,
 	controlDbPath?: string,
 	archivedSessionsLoader?: SessionsLoader,
-	validateSelection?: SelectionValidator,
-): Promise<string | null> {
+): Promise<string | null>;
+export function selectSession<T>(
+	currentSessionsLoader: SessionsLoader,
+	allSessionsLoader: SessionsLoader,
+	settingsManager: SettingsManager,
+	controlDbPath: string | undefined,
+	archivedSessionsLoader: SessionsLoader | undefined,
+	validateSelection: SelectionValidator<T>,
+): Promise<T | null>;
+export async function selectSession<T>(
+	currentSessionsLoader: SessionsLoader,
+	allSessionsLoader: SessionsLoader,
+	settingsManager: SettingsManager,
+	controlDbPath?: string,
+	archivedSessionsLoader?: SessionsLoader,
+	validateSelection?: SelectionValidator<T>,
+): Promise<string | T | null> {
 	const ui = await createStartupTui(settingsManager);
 	return new Promise((resolve) => {
 		const keybindings = KeybindingsManager.create();
@@ -33,8 +48,9 @@ export async function selectSession(
 			(onProgress) => loadSessions(allSessionsLoader, onProgress),
 			(path: string) => {
 				if (resolved) return;
+				let selection: string | T;
 				try {
-					validateSelection?.(path);
+					selection = validateSelection ? validateSelection(path) : path;
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
 					selector.showError(message);
@@ -42,7 +58,7 @@ export async function selectSession(
 				}
 				resolved = true;
 				ui.stop();
-				resolve(path);
+				resolve(selection);
 			},
 			() => {
 				if (!resolved) {

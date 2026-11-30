@@ -164,8 +164,9 @@ describe("session picker selection", () => {
 			{} as never,
 			undefined,
 			undefined,
-			() => {
+			(path) => {
 				if (rejectSelection) throw new Error("Session is open in another Pi process");
+				return path;
 			},
 		);
 		await Promise.resolve();
@@ -182,5 +183,25 @@ describe("session picker selection", () => {
 
 		await expect(selection).resolves.toBe("/sessions/available.jsonl");
 		expect(pickerMocks.ui.stop).toHaveBeenCalledOnce();
+	});
+
+	it("returns the session instance produced by successful validation", async () => {
+		const validatedSession = { sessionId: "selected", cwd: "/project/selected" };
+		const selection = selectSession(
+			async () => [],
+			async () => [],
+			{} as never,
+			undefined,
+			undefined,
+			(path) => {
+				expect(path).toBe("/sessions/selected.jsonl");
+				return validatedSession;
+			},
+		);
+		await Promise.resolve();
+
+		pickerMocks.onSelect?.("/sessions/selected.jsonl");
+
+		await expect(selection).resolves.toBe(validatedSession);
 	});
 });

@@ -28,7 +28,7 @@ export function openSessionOrExit(
 		const restoredPath = controlDbPath ? restoreArchivedSession(controlDbPath, path) : path;
 		// A new session file has no header cwd; it starts in the resolved startup cwd, such as a --worktree.
 		const newSessionCwd = existsSync(readSessionTranscriptPath(restoredPath)) ? undefined : cwd;
-		return SessionManager.open(restoredPath, sessionDir, newSessionCwd);
+		return SessionManager.open(restoredPath, sessionDir, newSessionCwd, controlDbPath);
 	} catch (error: unknown) {
 		exitWithError(error);
 	}
