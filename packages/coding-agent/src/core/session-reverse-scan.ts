@@ -15,6 +15,7 @@ interface ReverseSessionScan {
 	foundFirstKeptEntry: boolean;
 	precedingCwd: string | undefined;
 	allowIncompleteTrailingEntry: boolean;
+	hasAuthoritativeCwd: boolean;
 }
 
 export interface LoadedSessionEntries {
@@ -28,7 +29,7 @@ interface ReverseLineScanResult {
 	loaded?: LoadedSessionEntries;
 }
 
-function createReverseSessionScan(): ReverseSessionScan {
+function createReverseSessionScan(hasAuthoritativeCwd: boolean): ReverseSessionScan {
 	return {
 		activePath: [],
 		hasInactiveEntries: false,
@@ -38,6 +39,7 @@ function createReverseSessionScan(): ReverseSessionScan {
 		foundFirstKeptEntry: false,
 		precedingCwd: undefined,
 		allowIncompleteTrailingEntry: true,
+		hasAuthoritativeCwd,
 	};
 }
 
@@ -80,7 +82,7 @@ function scanSessionEntryReverse(scan: ReverseSessionScan, entry: FileEntry): bo
 	}
 	if (!scan.foundFirstKeptEntry && scan.latestCompaction?.firstKeptEntryId === entry.id) {
 		scan.foundFirstKeptEntry = true;
-		return false;
+		return scan.hasAuthoritativeCwd;
 	}
 	if (!scan.foundFirstKeptEntry) return false;
 
@@ -129,8 +131,9 @@ export function readCurrentVersionSessionEntries(
 	fd: number,
 	fileSize: number,
 	filePath: string,
+	hasAuthoritativeCwd = false,
 ): LoadedSessionEntries | undefined {
-	const scan = createReverseSessionScan();
+	const scan = createReverseSessionScan(hasAuthoritativeCwd);
 	let position = fileSize;
 	let pending: Buffer<ArrayBufferLike> = Buffer.alloc(0);
 

@@ -201,6 +201,57 @@ describe("active slice session loading", () => {
 		expect(session.getSessionName()).toBe("SQLite Session Name");
 	});
 
+	it("uses indexed cwd to stop scanning before the summarized prefix", () => {
+		const file = join(tempDir, "indexed-cwd-compacted.jsonl");
+		const controlDbPath = join(tempDir, "control.sqlite");
+		const indexedCwd = join(tempDir, "indexed-cwd");
+		const entries = [
+			{
+				type: "session",
+				version: 3,
+				id: "session-1",
+				timestamp: "2025-01-01T00:00:00Z",
+				cwd: "/tmp",
+			},
+			messageEntry("old-1", null, "x".repeat(8 * 1024 * 1024)),
+			messageEntry("kept-1", "old-1", "kept"),
+			keptOneCompaction("2025-01-01T00:00:00Z"),
+			messageEntry("after-1", "compaction-1", "after"),
+		];
+		const content = `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+		writeFileSync(file, content);
+		writeSessionMetadata(controlDbPath, {
+			sessionPath: file,
+			id: "session-1",
+			cwd: indexedCwd,
+			createdAt: "2025-01-01T00:00:00.000Z",
+			modifiedAt: "2025-01-01T00:00:03.000Z",
+			messageCount: 3,
+			firstMessage: "old",
+		});
+
+		const originalReadSync = fs.readSync;
+		let totalBytesRead = 0;
+		fs.readSync = ((fd, buffer, offset, length, position) => {
+			const bytesRead = originalReadSync(fd, buffer, offset, length, position);
+			totalBytesRead += bytesRead;
+			return bytesRead;
+		}) as typeof fs.readSync;
+		syncBuiltinESMExports();
+
+		let session: SessionManager;
+		try {
+			session = SessionManager.open(file, tempDir, undefined, controlDbPath);
+		} finally {
+			fs.readSync = originalReadSync;
+			syncBuiltinESMExports();
+		}
+
+		expect(totalBytesRead).toBeLessThan(Buffer.byteLength(content) / 2);
+		expect(session.getCwd()).toBe(indexedCwd);
+		expect(session.getEntries().map((entry) => entry.id)).toEqual(["kept-1", "compaction-1", "after-1"]);
+	});
+
 	it("restores an explicit SQLite name clear without making the session autoname eligible", () => {
 		const controlDbPath = join(tempDir, "control.sqlite");
 		const file = join(tempDir, "cleared.jsonl");

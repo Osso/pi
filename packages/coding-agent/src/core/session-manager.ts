@@ -626,10 +626,14 @@ interface LoadedCurrentVersionSession {
 	hasActiveSlice?: boolean;
 }
 
-function loadCurrentVersionEntriesFromFile(filePath: string, header: SessionHeader): LoadedCurrentVersionSession {
+function loadCurrentVersionEntriesFromFile(
+	filePath: string,
+	header: SessionHeader,
+	hasAuthoritativeCwd: boolean,
+): LoadedCurrentVersionSession {
 	const fd = openSync(filePath, "r");
 	try {
-		const loaded = readCurrentVersionSessionEntries(fd, statSync(filePath).size, filePath);
+		const loaded = readCurrentVersionSessionEntries(fd, statSync(filePath).size, filePath, hasAuthoritativeCwd);
 		// An uncompacted tree needs its inactive branches too. Defer their payloads
 		// until we know there is no cutoff; linear histories need no second read.
 		if (!loaded) return { fileEntries: loadEntriesFromFile(filePath) };
@@ -643,11 +647,11 @@ function loadCurrentVersionEntriesFromFile(filePath: string, header: SessionHead
 	}
 }
 
-function loadSessionFileEntries(filePath: string): LoadedCurrentVersionSession {
+function loadSessionFileEntries(filePath: string, hasAuthoritativeCwd = false): LoadedCurrentVersionSession {
 	return withSeekableSessionTranscript(filePath, (plain) => {
 		const header = readSessionHeader(plain);
 		if (header?.version === CURRENT_SESSION_VERSION) {
-			return loadCurrentVersionEntriesFromFile(plain, header);
+			return loadCurrentVersionEntriesFromFile(plain, header, hasAuthoritativeCwd);
 		}
 		return { fileEntries: loadEntriesFromFile(plain) };
 	});
@@ -983,8 +987,10 @@ export class SessionManager {
 		sessionFile: string | undefined,
 		persist: boolean,
 		newSessionOptions?: NewSessionOptions,
+		metadataControlDbPath?: string,
 	) {
 		this.cwd = resolvePath(cwd);
+		this.metadataControlDbPath = metadataControlDbPath;
 		this.sessionDir = normalizePath(sessionDir);
 		this.persist = persist;
 		if (persist && this.sessionDir && !existsSync(this.sessionDir)) {
@@ -1004,7 +1010,9 @@ export class SessionManager {
 		assertUnarchivedSessionFile(this.sessionFile);
 		this.resetSessionNameState();
 		if (existsSync(this.sessionFile)) {
-			const loaded = loadSessionFileEntries(this.sessionFile);
+			const metadata =
+				this.metadataControlDbPath && readSessionMetadata(this.metadataControlDbPath, this.sessionFile);
+			const loaded = loadSessionFileEntries(this.sessionFile, metadata?.cwd !== undefined);
 			this.fileEntries = loaded.fileEntries;
 			if (loaded.precedingCwd) this.cwd = resolvePath(loaded.precedingCwd);
 
@@ -1936,7 +1944,7 @@ export class SessionManager {
 	 * @param sessionDir Optional session directory for /new or /branch. If omitted, derives from file's parent.
 	 * @param cwdOverride Optional cwd override instead of the session header cwd.
 	 */
-	static open(path: string, sessionDir?: string, cwdOverride?: string): SessionManager {
+	static open(path: string, sessionDir?: string, cwdOverride?: string, controlDbPath?: string): SessionManager {
 		const resolvedPath = readSessionTranscriptPath(resolvePath(path));
 		assertUnarchivedSessionFile(resolvedPath);
 		// Extract cwd from session header if possible, otherwise use process.cwd()
@@ -1944,18 +1952,19 @@ export class SessionManager {
 		const cwd = cwdOverride ?? header?.cwd ?? process.cwd();
 		// If no sessionDir provided, derive from file's parent directory
 		const dir = sessionDir ? resolvePath(sessionDir) : resolve(resolvedPath, "..");
-		const sessionManager = new SessionManager(cwd, dir, resolvedPath, true);
+		const sessionManager = new SessionManager(cwd, dir, resolvedPath, true, undefined, controlDbPath);
 		if (cwdOverride) sessionManager.cwd = resolvePath(cwdOverride);
 		return sessionManager;
 	}
 
 	/** Open a transcript for inspection without restoring archives or writing migrations. */
-	static openReadOnly(path: string, sessionDir?: string): SessionManager {
+	static openReadOnly(path: string, sessionDir?: string, controlDbPath?: string): SessionManager {
 		const source = readSessionTranscriptPath(resolvePath(path));
-		const loaded = loadSessionFileEntries(source);
+		const metadata = controlDbPath && readSessionMetadata(controlDbPath, source);
+		const loaded = loadSessionFileEntries(source, metadata?.cwd !== undefined);
 		const header = loaded.fileEntries[0];
 		if (header?.type !== "session") throw new Error(`Invalid session file: ${source}`);
-		const cwd = loaded.precedingCwd ?? header.cwd ?? process.cwd();
+		const cwd = metadata?.cwd ?? loaded.precedingCwd ?? header.cwd ?? process.cwd();
 		const manager = new SessionManager(cwd, sessionDir ?? resolve(source, ".."), undefined, false);
 		manager.sessionFile = source;
 		manager.sessionId = header.id;
@@ -1976,7 +1985,7 @@ export class SessionManager {
 		const dir = sessionDir ? resolvePath(sessionDir) : getDefaultSessionDir(cwd);
 		const filterCwd = sessionDir !== undefined && dir !== getDefaultSessionDirPath(cwd);
 		const mostRecent = findMostRecentSession(dir, filterCwd ? cwd : undefined, controlDbPath);
-		return new SessionManager(cwd, dir, mostRecent ?? undefined, true);
+		return new SessionManager(cwd, dir, mostRecent ?? undefined, true, undefined, controlDbPath);
 	}
 
 	/** Create an in-memory session (no file persistence) */
