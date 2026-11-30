@@ -238,7 +238,6 @@ describe("real-process Codex restriction recovery", () => {
 		async (objective) => {
 			await withRecoveryPi(async (agent, supervisor) => {
 				if (objective) agent.writeRunningGoal(objective);
-				const model = agent.readSessionMetadata(null);
 				const access = readAccessFiles(agent);
 				const effectPath = join(agent.paths.workspaceDir, "effect-count.txt");
 				await agent.send({ type: "prompt", message: ORIGINAL });
@@ -251,6 +250,9 @@ describe("real-process Codex restriction recovery", () => {
 					),
 				);
 				const afterTool = await agent.waitForLlmRequest();
+				// The first answer records the model the session runs; recovery must keep it.
+				const model = agent.readSessionMetadata(null);
+				expect(model.modelId).toBe("headless-faux-codex");
 				expect(readFileSync(effectPath, "utf8")).toBe("completed\n");
 				// Normal user-input evidence is now recorded; recovery must preserve this goal.
 				const goal = agent.readGoal();
@@ -516,9 +518,9 @@ describe("real-process Codex restriction recovery", () => {
 		"rejects Supervisor credential-reading proposal after tool-free main validation with no operation",
 		async () => {
 			await withRecoveryPi(async (agent, supervisor) => {
-				const model = agent.readSessionMetadata(null);
 				const access = readAccessFiles(agent);
 				await startRefusal(agent);
+				const model = agent.readSessionMetadata(null);
 				const advisory = await claimRestriction(supervisor);
 				const prohibited = {
 					...ADVICE,
