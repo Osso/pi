@@ -276,6 +276,18 @@ describe("detectCapabilities", () => {
 		});
 	});
 
+	it("enables Kitty images and hyperlinks for Rio", () => {
+		withEnv({ TERM_PROGRAM: "rio", TERM: "xterm-256color" }, () => {
+			assert.deepStrictEqual(detectCapabilities(), { images: "kitty", trueColor: true, hyperlinks: true });
+		});
+	});
+
+	it("disables Rio images inside tmux", () => {
+		withEnv({ TERM_PROGRAM: "rio", TMUX: "/tmp/tmux-1000/default,1234,0" }, () => {
+			assert.strictEqual(detectCapabilities(() => false).images, null);
+		});
+	});
+
 	it("enables images and hyperlinks for Warp via TERM_PROGRAM", () => {
 		withEnv({ TERM_PROGRAM: "WarpTerminal" }, () => {
 			const caps = detectCapabilities();
