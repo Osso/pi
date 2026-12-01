@@ -12,7 +12,8 @@ import { handleMoveSession } from "./server-move-source.ts";
 import { handleMoveSessionReceive } from "./server-move-target.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
-import { isIssuedRemoteGrant, storeHeldRemoteGrant } from "./server-remote-grants.ts";
+import { handleStoreRemoteGrant, localRemoteGrantCommands } from "./server-remote-grant-commands.ts";
+import { findIssuedRemoteGrantHash, isIssuedRemoteGrantHash } from "./server-remote-grants.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
 import {
 	handleArchiveSession,
@@ -87,6 +88,8 @@ export type Worker = {
 	stderr: string;
 	/** Runs another machine's remote tool calls: not listed and not reopened after a restart. */
 	toolSession?: boolean;
+	/** Authorization for a cached remote tool worker on a machine that otherwise refuses remote execution. */
+	remoteToolGrantHash?: string;
 };
 
 type Attachment = {
@@ -279,6 +282,13 @@ async function registerStartedWorker(
 	}
 }
 
+function refuseRemoteExecution(fail: CommandContext["fail"]): void {
+	fail(
+		"remote_execution_refused",
+		`${serverHostId()} refuses remote tools and sub-agents (server.allowRemoteExecution is false)`,
+	);
+}
+
 async function handleStartSession({
 	frame,
 	client,
@@ -287,17 +297,17 @@ async function handleStartSession({
 	respond,
 	fail,
 }: CommandContext): Promise<void> {
-	const remoteExecution = frame.toolSession === true || frame.parent !== undefined;
-	if (client.viaHubLink && !allowRemoteExecution && remoteExecution && !isIssuedRemoteGrant(frame.grant))
-		return fail(
-			"remote_execution_refused",
-			`${serverHostId()} refuses remote tools and sub-agents (server.allowRemoteExecution is false)`,
-		);
+	const toolSession = frame.toolSession === true;
+	const remoteExecution = toolSession || frame.parent !== undefined;
+	const requiresGrant = client.viaHubLink && !allowRemoteExecution && remoteExecution;
+	const grantHash = requiresGrant ? findIssuedRemoteGrantHash(frame.grant) : undefined;
+	if (requiresGrant && !grantHash) return refuseRemoteExecution(fail);
 	const request = validateSessionStart(frame, workers, fail);
 	if (!request) return;
 	const name = typeof frame.name === "string" ? frame.name : undefined;
 	const worker = startWorker(request.cwd, { resumePath: request.resumePath, name, subagentOf: request.subagentOf });
-	worker.toolSession = frame.toolSession === true;
+	worker.toolSession = toolSession;
+	if (toolSession) worker.remoteToolGrantHash = grantHash;
 	const sessionId = await registerStartedWorker(worker, workers, request.resumeSessionId);
 	return respond({ session: sessionSummaryForId(workers, sessionId) });
 }
@@ -320,16 +330,6 @@ export async function restoreOwnedSessions(workers: Map<string, Worker>): Promis
 			console.error(`pi server: not reopening session ${sessionId}: ${errorMessage(error)}`);
 		}
 	}
-}
-
-/** Keeps a remote execution grant that another machine issued to a session this server runs. */
-async function handleStoreRemoteGrant({ frame, workers, respond, fail }: CommandContext): Promise<void> {
-	const { sessionId, grantorHostId, token } = frame;
-	if (typeof sessionId !== "string" || typeof grantorHostId !== "string" || typeof token !== "string" || !token)
-		return fail("invalid_request", "store_remote_grant needs sessionId, grantorHostId and token");
-	if (!workers.has(sessionId)) return fail("not_managed", "Session is not owned by this server");
-	storeHeldRemoteGrant(sessionId, grantorHostId, token);
-	return respond({});
 }
 
 async function handleStopSession({ frame, workers, respond, fail }: CommandContext): Promise<void> {
@@ -420,6 +420,17 @@ async function handleDetachSession({ frame, client, workers, respond, fail }: Co
 	return respond({ detached: true });
 }
 
+const readOnlyRpc = new Set([
+	"get_state",
+	"get_messages",
+	"get_agents",
+	"get_commands",
+	"get_tree",
+	"get_entries",
+	"get_last_assistant_text",
+	"get_session_stats",
+]);
+
 async function handleSessionRpc({
 	frame,
 	client,
@@ -443,20 +454,11 @@ async function handleSessionRpc({
 	const command = frame.command as Record<string, unknown>;
 	if (["new_session", "switch_session", "fork", "clone"].includes(String(command.type)))
 		return fail("identity_change_rejected", "Identity-changing RPC commands are disabled in v1");
-	if (
-		attachment.mode !== "control" &&
-		![
-			"get_state",
-			"get_messages",
-			"get_agents",
-			"get_commands",
-			"get_tree",
-			"get_entries",
-			"get_last_assistant_text",
-			"get_session_stats",
-		].includes(String(command.type))
-	)
+	const readOnly = readOnlyRpc.has(String(command.type));
+	if (attachment.mode !== "control" && !readOnly)
 		return fail("read_only", "Observer attachment cannot send this RPC command");
+	const grantHash = client.viaHubLink && !readOnly ? worker.remoteToolGrantHash : undefined;
+	if (grantHash && !isIssuedRemoteGrantHash(grantHash)) return refuseRemoteExecution(fail);
 	if (command.type === "extension_ui_response") {
 		await writeWorkerLine(worker, command);
 		worker.pendingDialogs.delete(String(command.id));
@@ -513,26 +515,38 @@ const commandHandlers: Record<string, CommandHandler> = {
 	move_session_receive: handleMoveSessionReceive,
 };
 
-/** Runs one client frame: forwards it to a spoke when its hostId names one, otherwise handles it here. */
+function forwardCommand({ client, frame, hub, fail }: CommandContext): void {
+	if (!hub || !client.hubClient) {
+		fail("not_hub", "Only the hub forwards frames to other machines");
+		return;
+	}
+	if (!hub.forward(client.hubClient, frame)) {
+		fail("machine_offline", `Machine ${String(frame.hostId)} is offline`);
+		return;
+	}
+	if (frame.type === "list_sessions") client.subscriptions.add("sessions");
+	if (frame.type === "list_questions") client.subscriptions.add("questions");
+}
+
+/** Routes a frame by hostId, except for grant administration, which always runs here. */
 export async function handleCommand(frame: Record<string, unknown>, client: Client, state: ServerState): Promise<void> {
 	const type = frame.type;
 	const respond = (data: unknown) =>
 		client.send({ type: "response", id: frame.id, command: type, success: true, data });
 	const fail = (code: string, message: string) =>
 		client.send({ type: "response", id: frame.id, command: type, success: false, error: { code, message } });
-	const { hub } = state;
-	if (frame.hostId !== undefined && frame.hostId !== (hub?.hostId ?? serverHostId())) {
-		if (!hub || !client.hubClient) return fail("not_hub", "Only the hub forwards frames to other machines");
-		if (!hub.forward(client.hubClient, frame))
-			return fail("machine_offline", `Machine ${String(frame.hostId)} is offline`);
-		if (type === "list_sessions") client.subscriptions.add("sessions");
-		if (type === "list_questions") client.subscriptions.add("questions");
-		return;
-	}
-	const handler = Object.hasOwn(commandHandlers, String(type)) ? commandHandlers[String(type)] : undefined;
+	const localGrantHandler = localRemoteGrantCommands.get(String(type));
+	if (localGrantHandler && client.viaHubLink)
+		return fail("not_allowed", `${String(type)} requires a local connection to the grantor`);
+	const context = { ...state, frame, client, respond, fail };
+	const hostId = state.hub?.hostId ?? serverHostId();
+	const addressedToAnotherHost = frame.hostId !== undefined && frame.hostId !== hostId;
+	if (!localGrantHandler && addressedToAnotherHost) return forwardCommand(context);
+	const handler =
+		localGrantHandler ?? (Object.hasOwn(commandHandlers, String(type)) ? commandHandlers[String(type)] : undefined);
 	if (!handler) return fail("unknown_command", `Unknown server command: ${String(type)}`);
 	try {
-		await handler({ ...state, frame, client, respond, fail });
+		await handler(context);
 	} catch (error) {
 		return fail("server_error", errorMessage(error));
 	}

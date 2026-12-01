@@ -9,8 +9,11 @@ type Frame = Record<string, unknown>;
  */
 export type HubRequest = (frame: Frame) => Promise<Frame>;
 
-/** The only commands a spoke may send to the hub over its link: the receiving side of a session move. */
-const LINK_COMMANDS = new Set(["move_session_receive"]);
+/** A spoke can deliver a session move or a grant issued by that spoke. */
+function canReceiveLinkRequest(frame: Frame, link: HubLink): boolean {
+	if (frame.type === "move_session_receive") return true;
+	return frame.type === "store_remote_grant" && frame.grantorHostId === link.hostId;
+}
 
 function offline(frame: Frame, message: string): Frame {
 	return {
@@ -97,7 +100,7 @@ export function createLinkRequestHandler(
 		receive: (request) => {
 			const frame = request.frame as Frame | undefined;
 			if (!frame || typeof frame !== "object") return;
-			if (!LINK_COMMANDS.has(String(frame.type)))
+			if (!canReceiveLinkRequest(frame, link))
 				return send({
 					type: "response",
 					id: frame.id,

@@ -67,6 +67,8 @@
 - Added the RPC `detach_running_tool` command to move a running tool call to a background job and report whether it detached.
 - `pi server` session summaries (`list_sessions`, `session_updated`, and the hub's spoke summaries) carry `agents`, the non-terminal sub-agents of each session that is not ended, as `{ id, parentId, displayName, agentType, lifecycle, activity }`, read from the shared control database; terminal sessions included. Sub-agent changes reach `sessions` subscribers, at most one `session_updated` per session every 2 seconds. See [docs/server.md](docs/server.md#protocol-v1).
 
+- `pi server` adds local-only commands to grant, list, and revoke remote execution access for existing sessions. A grant takes effect after the other machine accepts it. Revocation also refuses further calls on cached remote tool workers. See [docs/server.md](docs/server.md#granting-one-session).
+
 ### Changed
 
 - Text the user types into a selected sub-agent (the TUI agent view and RPC `steer_agent`) reaches the child as a user message (`inputSource: "interactive"`) holding only the typed text, instead of a `From: … agent: main` coordination envelope. The child's transcript and `get_agent_messages` show it as user input, and hiding coordination messages no longer hides it. The main agent's `steer_agent` tool still sends the envelope.

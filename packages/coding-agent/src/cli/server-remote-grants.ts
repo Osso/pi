@@ -9,6 +9,9 @@ import { getAgentDir } from "../config.ts";
  * grantee's machine keeps the token for that session and sends it with its `start_session` requests to the grantor.
  */
 
+type Grantee = { hostId: string; sessionId: string };
+type IssuedGrant = Grantee & { createdAt: string };
+
 const SESSION_ID = /^[A-Za-z0-9._-]+$/;
 
 function hashToken(token: string): string {
@@ -39,15 +42,29 @@ function writePrivateJson(path: string, value: unknown): void {
 }
 
 /** On the grantor: mints a token for the grantee session and records only its hash. */
-export function issueRemoteGrant(grantee: { hostId: string; sessionId: string }, agentDir = getAgentDir()): string {
+export function issueRemoteGrant(grantee: Grantee, agentDir = getAgentDir()): string {
 	const token = randomBytes(32).toString("base64url");
 	const grant = { ...grantee, createdAt: new Date().toISOString() };
 	writePrivateJson(join(issuedGrantsDir(agentDir), `${hashToken(token)}.json`), grant);
 	return token;
 }
 
+/** On the grantor: lists issued grants without their hashes. */
+export function listIssuedRemoteGrants(agentDir = getAgentDir()): IssuedGrant[] {
+	const dir = issuedGrantsDir(agentDir);
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir)
+		.filter((name) => name.endsWith(".json"))
+		.map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as IssuedGrant);
+}
+
+/** On the grantor: rolls back only the token whose delivery failed. */
+export function revokeRemoteGrantToken(token: string, agentDir = getAgentDir()): void {
+	rmSync(join(issuedGrantsDir(agentDir), `${hashToken(token)}.json`), { force: true });
+}
+
 /** On the grantor: drops every grant issued to the grantee session. */
-export function revokeRemoteGrants(grantee: { hostId: string; sessionId: string }, agentDir = getAgentDir()): void {
+export function revokeRemoteGrants(grantee: Grantee, agentDir = getAgentDir()): void {
 	const dir = issuedGrantsDir(agentDir);
 	if (!existsSync(dir)) return;
 	for (const name of readdirSync(dir)) {
@@ -58,10 +75,16 @@ export function revokeRemoteGrants(grantee: { hostId: string; sessionId: string 
 	}
 }
 
-/** On the grantor: whether `token` is a grant this machine issued and has not revoked. */
-export function isIssuedRemoteGrant(token: unknown, agentDir = getAgentDir()): boolean {
-	if (typeof token !== "string" || !token) return false;
-	return existsSync(join(issuedGrantsDir(agentDir), `${hashToken(token)}.json`));
+/** On the grantor: the hash of a valid token, for checking later calls without keeping the token. */
+export function findIssuedRemoteGrantHash(token: unknown): string | undefined {
+	if (typeof token !== "string" || !token) return undefined;
+	const hash = hashToken(token);
+	return isIssuedRemoteGrantHash(hash) ? hash : undefined;
+}
+
+/** On the grantor: whether the grant with this token hash is issued and not revoked. */
+export function isIssuedRemoteGrantHash(hash: string, agentDir = getAgentDir()): boolean {
+	return existsSync(join(issuedGrantsDir(agentDir), `${hash}.json`));
 }
 
 /** On the grantee's machine: keeps the token the grantor host issued to this session. */

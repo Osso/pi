@@ -1,10 +1,15 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { expect, it } from "vitest";
-import { withHeadlessPi } from "./headless-pi.ts";
+import { HubConnection } from "../../extensions/agents-core/src/remote-host.ts";
+import { readFrames } from "../../src/cli/server-wire.ts";
+import { type HeadlessPi, withHeadlessPi } from "./headless-pi.ts";
 import { type Frame, localHubCommand, type ServerClient, startDaemon, stopDaemon } from "./server-daemon-fixture.ts";
 
 function endTurn(text: string): ReturnType<typeof fauxAssistantMessage> {
@@ -208,3 +213,212 @@ it("lets a granted remote child run tools back on a spoke that refuses remote ex
 		rmSync(spokeRuntimeDir, { recursive: true, force: true });
 	}
 }, 180_000);
+
+async function withLocalStdio(runtimeDir: string, run: (client: HubConnection) => Promise<void>): Promise<void> {
+	const connector = spawn(
+		process.execPath,
+		[
+			"--experimental-strip-types",
+			...process.execArgv,
+			join(import.meta.dirname, "../../src/cli.ts"),
+			"server",
+			"--stdio",
+		],
+		{ env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir }, stdio: ["pipe", "pipe", "inherit"] },
+	);
+	const exited = once(connector, "exit");
+	const client = new HubConnection(connector.stdout, connector.stdin, () => connector.stdin.end());
+	try {
+		expect(await client.request("hello", { version: 1 })).toMatchObject({ hostId: "spoke-id" });
+		await run(client);
+	} finally {
+		client.close();
+		await exited;
+	}
+}
+
+type SessionRef = { sessionId: string; runtimeInstanceId: string };
+
+async function startAttachedSession(client: ServerClient, cwd: string): Promise<SessionRef> {
+	const started = await client.request("start_session", { cwd });
+	expect(started.success, JSON.stringify(started.error)).toBe(true);
+	const { sessionId, runtimeInstanceId } = (started.data as { session: SessionRef }).session;
+	const attached = await client.request("attach_session", { sessionId, mode: "control" });
+	expect(attached.success, JSON.stringify(attached.error)).toBe(true);
+	return { sessionId, runtimeInstanceId };
+}
+
+async function callSessionTool(client: ServerClient, session: SessionRef, toolName: string, params: Frame) {
+	const outer = await client.request("session_rpc", { ...session, command: { type: "call_tool", toolName, params } });
+	expect(outer.success, JSON.stringify(outer.error)).toBe(true);
+	const { response } = outer.data as { response: Frame };
+	expect(response.success, JSON.stringify(response.error)).toBe(true);
+	return (response.data as { result: Frame }).result;
+}
+
+async function persistSession(client: ServerClient, session: SessionRef, hub: HeadlessPi): Promise<void> {
+	const sent = await client.request("session_rpc", {
+		...session,
+		command: { type: "prompt", message: "Start a session before granting access." },
+	});
+	expect(sent).toMatchObject({ success: true, data: { response: { success: true } } });
+	const request = await hub.waitForLlmRequest((candidate) => candidate.sessionId === session.sessionId);
+	hub.respondToLlmRequest(request.id, endTurn("Ready for the grant"));
+	await client.waitForEvent(
+		(frame) => frame.sessionId === session.sessionId && (frame.event as Frame | undefined)?.type === "agent_settled",
+	);
+}
+
+async function checkRemoteSpawn(client: ServerClient, session: SessionRef, spoke: HeadlessPi) {
+	const prompt = "Prove the granted session can start a remote child.";
+	const spawned = await callSessionTool(client, session, "spawn_agent", {
+		host: "spoke-id",
+		cwd: spoke.paths.workspaceDir,
+		context: "fresh",
+		prompt,
+	});
+	expect(spawned, JSON.stringify(spawned)).toMatchObject({ details: { dispatched: true } });
+	const child = await spoke.waitForLlmRequest((request) => request.userMessages.some((text) => text.includes(prompt)));
+	spoke.respondToLlmRequest(child.id, endTurn("Remote child ran on the spoke"));
+}
+
+async function checkInheritedGrant(client: ServerClient, session: SessionRef, hub: HeadlessPi, bash: Frame) {
+	const prompt = "Prove that this local child inherits the grant.";
+	const spawned = await callSessionTool(client, session, "spawn_agent", { context: "fresh", prompt });
+	expect(spawned, JSON.stringify(spawned)).toMatchObject({ details: { dispatched: true } });
+	const child = await hub.waitForLlmRequest(
+		(request) =>
+			request.sessionId !== session.sessionId && request.userMessages.some((text) => text.includes(prompt)),
+	);
+	hub.respondToLlmRequest(child.id, fauxAssistantMessage(fauxToolCall("bash", bash), { stopReason: "toolUse" }));
+	const afterBash = await hub.waitForLlmRequest(
+		(request) => request.sessionId === child.sessionId && request.id !== child.id,
+	);
+	expect(JSON.stringify(afterBash.messages.at(-1))).toContain("ran-on-spoke-id");
+	hub.respondToLlmRequest(afterBash.id, endTurn("Local child ran a tool on the spoke"));
+}
+
+it("grants, lists, and revokes access for an existing hub session from the spoke's local stdio", async () => {
+	await withHeadlessPi(async (hubAgent) => {
+		await withHeadlessPi(async (spokeAgent) => {
+			const hub = await startDaemon(hubAgent, null, { hostId: "hub-id", hub: "hub-id" });
+			const spoke = await startDaemon(spokeAgent, null, {
+				hostId: "spoke-id",
+				hub: "hub-id",
+				hubCommand: localHubCommand(hub.runtimeDir),
+				allowRemoteExecution: false,
+			});
+			try {
+				await waitForSpoke(hub.client);
+				const session = await startAttachedSession(hub.client, hubAgent.paths.workspaceDir);
+				await persistSession(hub.client, session, hubAgent);
+				const grantee = { hostId: "hub-id", sessionId: session.sessionId };
+				const bash = {
+					host: "spoke-id",
+					cwd: spokeAgent.paths.workspaceDir,
+					command: "echo ran-on-$PI_SERVER_HOST_ID",
+				};
+				const runBash = (ref: SessionRef) => callSessionTool(hub.client, ref, "bash", bash);
+				expect(JSON.stringify(await runBash(session))).toContain("remote_execution_refused");
+
+				await withLocalStdio(spoke.runtimeDir, async (local) => {
+					expect(await local.request("list_remote_grants", {})).toEqual({ grants: [] });
+					expect(await local.request("grant_remote_execution", grantee)).toEqual({});
+					expect(await local.request("list_remote_grants", {})).toEqual({
+						grants: [{ ...grantee, createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/) }],
+					});
+					expect(JSON.stringify(await runBash(session))).toContain("ran-on-spoke-id");
+					await checkRemoteSpawn(hub.client, session, spokeAgent);
+					await checkInheritedGrant(hub.client, session, hubAgent, bash);
+					// The faux provider sends responses to its latest worker connection. Start this worker last.
+					const unrelated = await startAttachedSession(hub.client, hubAgent.paths.workspaceDir);
+					expect(JSON.stringify(await runBash(unrelated))).toContain("remote_execution_refused");
+
+					expect(await local.request("revoke_remote_execution", grantee)).toEqual({});
+					expect(await local.request("list_remote_grants", {})).toEqual({ grants: [] });
+					// Same host and cwd, so the call uses the remote tool worker already open before the revocation.
+					expect(JSON.stringify(await runBash(session))).toContain("remote_execution_refused");
+					const refusedSpawn = await callSessionTool(hub.client, session, "spawn_agent", {
+						host: "spoke-id",
+						context: "fresh",
+						prompt: "Try to start a child after the grant was revoked.",
+					});
+					expect(refusedSpawn).toMatchObject({ details: { dispatched: false } });
+					expect(JSON.stringify(refusedSpawn)).toContain("remote_execution_refused");
+
+					expect(await local.request("grant_remote_execution", grantee)).toEqual({});
+					const previous = await local.request("list_remote_grants", {});
+					const stopped = await hub.client.request("stop_session", session);
+					expect(stopped).toMatchObject({ success: true, data: { session: { status: "ended" } } });
+					await expect(local.request("grant_remote_execution", grantee)).rejects.toThrow(
+						/not_managed: .* is not a running server worker/,
+					);
+					expect(await local.request("list_remote_grants", {})).toEqual(previous);
+				});
+			} finally {
+				hub.client.close();
+				spoke.client.close();
+				await stopDaemon(spoke.daemon, spoke.runtimeDir);
+				await stopDaemon(hub.daemon, hub.runtimeDir);
+			}
+		});
+	});
+}, 180_000);
+
+const LOCAL_GRANT_COMMANDS = [
+	{ id: "grant", type: "grant_remote_execution", hostId: "hub-id", sessionId: "session-1" },
+	{ id: "revoke", type: "revoke_remote_execution", hostId: "hub-id", sessionId: "session-1" },
+	{ id: "list", type: "list_remote_grants" },
+];
+
+it("refuses all local grant commands arriving at the spoke over its hub link", async () => {
+	const hubRuntimeDir = mkdtempSync(join(tmpdir(), "pi-remote-grant-link-"));
+	const hubSocketDir = join(hubRuntimeDir, "pi");
+	mkdirSync(hubSocketDir);
+	const responses = new Map<string, Frame>();
+	const sockets = new Set<Socket>();
+	const hub = createServer((socket) => {
+		sockets.add(socket);
+		socket.once("close", () => sockets.delete(socket));
+		readFrames(
+			socket,
+			(frame) => {
+				if (frame.type === "link_hello") {
+					socket.write(`${JSON.stringify({ type: "link_hello_ack", version: 1, hostId: "hub-id" })}\n`);
+					for (const command of LOCAL_GRANT_COMMANDS)
+						socket.write(`${JSON.stringify({ ...command, client: "hub-c1" })}\n`);
+				} else if (frame.type === "response") responses.set(String(frame.id), frame);
+			},
+			(line) => socket.destroy(new Error(`Invalid link frame: ${line}`)),
+		);
+	});
+	try {
+		hub.listen(join(hubSocketDir, "server.sock"));
+		await once(hub, "listening");
+		await withHeadlessPi(async (spokeAgent) => {
+			const spoke = await startDaemon(spokeAgent, null, {
+				hostId: "spoke-id",
+				hub: "hub-id",
+				hubCommand: localHubCommand(hubRuntimeDir),
+				allowRemoteExecution: false,
+			});
+			try {
+				await expect.poll(() => responses.size, { timeout: 30_000 }).toBe(LOCAL_GRANT_COMMANDS.length);
+				for (const { id, type } of LOCAL_GRANT_COMMANDS) {
+					expect(responses.get(id)).toMatchObject({
+						command: type,
+						success: false,
+						error: { code: "not_allowed" },
+					});
+				}
+			} finally {
+				spoke.client.close();
+				await stopDaemon(spoke.daemon, spoke.runtimeDir);
+			}
+		});
+	} finally {
+		for (const socket of sockets) socket.destroy();
+		if (hub.listening) await new Promise<void>((resolve) => hub.close(() => resolve()));
+		rmSync(hubRuntimeDir, { recursive: true, force: true });
+	}
+}, 60_000);
