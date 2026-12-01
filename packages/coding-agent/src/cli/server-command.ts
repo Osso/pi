@@ -36,6 +36,8 @@ type RpcCommandResponse = Extract<RpcResponse, { command: "get_state" }>;
 
 export const PROTOCOL_VERSION = 1;
 
+type SessionTurn = { busy: boolean; since: string };
+
 export type ServerSessionSummary = {
 	sessionId: string;
 	name: string | null;
@@ -47,6 +49,8 @@ export type ServerSessionSummary = {
 	eligibleToReceive: boolean;
 	agentGeneration: number;
 	lastActiveAt: string | null;
+	/** Main agent dispatch state of a live server worker, independent of heartbeat status. */
+	turn?: SessionTurn;
 	owner: "server" | "external";
 	attachment: "rpc" | "terminal" | "none";
 	runtimeInstanceId?: string;
@@ -66,6 +70,7 @@ export type Worker = {
 	cwd: string;
 	name: string | null;
 	runtimeInstanceId: string;
+	turn: SessionTurn;
 	sequence: number;
 	requestNumber: number;
 	pending: Map<string, (response: RpcResponse) => void>;
@@ -344,7 +349,7 @@ async function handleStopSession({ frame, workers, respond, fail }: CommandConte
 	// A session with no persisted transcript leaves the directory when its worker exits:
 	// report its last directory entry, now ended and no longer owned.
 	if (!running) return fail("not_found", "Stopped session is not in the session directory");
-	const { runtimeInstanceId: _released, ...last } = running;
+	const { runtimeInstanceId: _released, turn: _turn, ...last } = running;
 	return respond({ session: { ...last, status: "ended", owner: "external", attachment: "none" } });
 }
 

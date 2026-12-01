@@ -59,6 +59,7 @@ function summarizeEntries(
 			owner: worker ? "server" : "external",
 			attachment: worker ? "rpc" : entry.status === "running" || entry.status === "idle" ? "terminal" : "none",
 			...(worker ? { runtimeInstanceId: worker.runtimeInstanceId } : {}),
+			...(worker && entry.status !== "ended" ? { turn: worker.turn } : {}),
 			sessionPath: entry.sessionPath,
 			...(model ? { model } : {}),
 			...(sessionAgents ? { agents: sessionAgents } : {}),
@@ -187,6 +188,10 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 	}
 	if (frame.type === "response") return;
 	const event = frame as unknown as RpcEvent;
+	if (event.type === "agent_start" || event.type === "agent_settled") {
+		const busy = event.type === "agent_start";
+		if (worker.turn.busy !== busy) worker.turn = { busy, since: new Date().toISOString() };
+	}
 	if (
 		frame.type === "extension_ui_request" &&
 		frame.method === "questions" &&
@@ -253,6 +258,7 @@ export function startWorker(
 		cwd,
 		name: name ?? null,
 		runtimeInstanceId: crypto.randomUUID(),
+		turn: { busy: false, since: new Date().toISOString() },
 		sequence: 0,
 		requestNumber: 0,
 		pending: new Map(),

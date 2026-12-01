@@ -66,6 +66,7 @@
 - Added RPC commands `get_tools`, `get_extensions`, `get_changelog`, `share_session`, `get_keybindings`, `get_scoped_models`, `set_scoped_models`, `clear_session_name`, `continue`, `reload`, `import_session`, `set_cwd`, `get_project_trust`, and `set_project_trust`, plus a `working_status` event for extension working messages.
 - Added the RPC `detach_running_tool` command to move a running tool call to a background job and report whether it detached.
 - `pi server` session summaries (`list_sessions`, `session_updated`, and the hub's spoke summaries) carry `agents`, the non-terminal sub-agents of each session that is not ended, as `{ id, parentId, displayName, agentType, lifecycle, activity }`, read from the shared control database; terminal sessions included. Sub-agent changes reach `sessions` subscribers, at most one `session_updated` per session every 2 seconds. See [docs/server.md](docs/server.md#protocol-v1).
+- `pi server` session summaries (`list_sessions`, `session_updated`) carry `turn: { busy, since }` for live server workers. The field tracks turn activity independently of heartbeat status and is omitted for external and ended sessions.
 
 - `pi server` adds local-only commands to grant, list, and revoke remote execution access for existing sessions. A grant takes effect after the other machine accepts it. Revocation also refuses further calls on cached remote tool workers. See [docs/server.md](docs/server.md#granting-one-session).
 

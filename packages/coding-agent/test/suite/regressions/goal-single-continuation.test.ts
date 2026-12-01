@@ -46,6 +46,13 @@ it("starts each goal continuation with exactly one prompt, including from the ag
 
 		const continued = await pi.waitForLlmRequest((request) => request.sessionId === pi.sessionId);
 		expect(continued.userMessages).toEqual([CONTINUE_GOAL, CONTINUE_GOAL]);
+		const start = await pi.waitForEvent((event) => event.type === "agent_start");
+		const end = await pi.waitForEvent((event) => event.type === "agent_end");
+		const next = await pi.waitForEvent(
+			(event) =>
+				event !== start && event !== end && (event.type === "agent_start" || event.type === "agent_settled"),
+		);
+		expect(next.type).toBe("agent_start");
 		expect(pi.countSupervisorRequests("goal_idle_review")).toBe(1);
 		expect(pi.readGoal()).toMatchObject({ objective: MISSION, mission: true, continuationTurns: 1 });
 		expect(pi.readGoal()).not.toHaveProperty("pausedAt");
