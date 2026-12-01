@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import type { Readable, Writable } from "node:stream";
+import { readHeldRemoteGrant } from "../../../src/cli/server-remote-grants.ts";
 import { defaultHubCommand, readFrames, serverHostId, socketPath, writeFrame } from "../../../src/cli/server-wire.ts";
 import type { ExtensionContext } from "../../../src/core/extensions/types.ts";
 
@@ -117,8 +118,13 @@ interface RemoteToolSession {
 	runtimeInstanceId: string;
 }
 
-async function startRemoteToolSession(hub: HubConnection, host: string, cwd: string): Promise<RemoteToolSession> {
-	const started = await hub.request("start_session", { hostId: host, cwd, toolSession: true });
+async function startRemoteToolSession(
+	hub: HubConnection,
+	host: string,
+	cwd: string,
+	grant: string | undefined,
+): Promise<RemoteToolSession> {
+	const started = await hub.request("start_session", { hostId: host, cwd, toolSession: true, grant });
 	const startedSession = started.session as Frame | undefined;
 	const sessionId = String(startedSession?.sessionId ?? "");
 	const runtimeInstanceId = String(startedSession?.runtimeInstanceId ?? "");
@@ -191,7 +197,8 @@ async function openCachedRemoteToolSession(
 ): Promise<CachedRemoteToolSession> {
 	const hub = await HubConnection.open(ctx);
 	try {
-		return { hub, host, session: await startRemoteToolSession(hub, host, cwd) };
+		const grant = readHeldRemoteGrant(ctx.sessionManager?.getSessionId() ?? "", host);
+		return { hub, host, session: await startRemoteToolSession(hub, host, cwd, grant) };
 	} catch (error) {
 		hub.close();
 		throw error;

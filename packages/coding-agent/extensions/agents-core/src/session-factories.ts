@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { copyHeldRemoteGrants } from "../../../src/cli/server-remote-grants.ts";
 import { getAgentDir } from "../../../src/config.ts";
 import type { ExtensionContext, ExtensionFactory } from "../../../src/core/extensions/types.ts";
 import type { AgentSnapshot, MultiAgentStore } from "../../../src/core/multi-agent-store.ts";
@@ -150,6 +151,8 @@ export function createChildSessionManager(input: {
 		input.context === "inherit" && parentSessionFile
 			? SessionManager.forkFrom(parentSessionFile, input.agent.cwd, sessionDir, childSessionOptions, inheritedLeafId)
 			: input.options.createSessionManager(input.agent.cwd, sessionDir, childSessionOptions);
+	// A sub-agent keeps the remote execution grants of its parent session.
+	copyHeldRemoteGrants(input.ctx.sessionManager.getSessionId(), sessionManager.getSessionId());
 	return { parentSessionFile, sessionManager };
 }
 

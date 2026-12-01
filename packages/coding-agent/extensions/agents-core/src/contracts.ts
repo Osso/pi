@@ -44,6 +44,12 @@ export const spawnAgentSchema = Type.Object({
 	cwd: Type.Optional(
 		Type.String({ description: "Working directory on host; requires host. Defaults to the current cwd." }),
 	),
+	grantHostAccess: Type.Optional(
+		Type.Boolean({
+			description:
+				"Requires host. Lets the child run tools and sub-agents on this machine even when this machine refuses remote execution; revoked when the child finishes.",
+		}),
+	),
 });
 
 export const listAgentsSchema = Type.Object(
@@ -89,7 +95,13 @@ export function requireSpawnAgentParams(params: unknown): asserts params is Spaw
 	if (!params || typeof params !== "object") {
 		throw new Error('spawn_agent context must be "fresh" or "inherit"');
 	}
-	const input = params as { context?: unknown; cwd?: unknown; host?: unknown; prompt?: unknown };
+	const input = params as {
+		context?: unknown;
+		cwd?: unknown;
+		grantHostAccess?: unknown;
+		host?: unknown;
+		prompt?: unknown;
+	};
 	if (input.context !== undefined && input.context !== "fresh" && input.context !== "inherit") {
 		throw new Error('spawn_agent context must be "fresh" or "inherit"');
 	}
@@ -98,6 +110,10 @@ export function requireSpawnAgentParams(params: unknown): asserts params is Spaw
 	}
 	const remoteHost = remoteHostTarget(input.host, "spawn_agent");
 	if (input.cwd !== undefined && input.host === undefined) throw new Error("spawn_agent cwd requires host");
+	if (input.grantHostAccess !== undefined && typeof input.grantHostAccess !== "boolean")
+		throw new Error("spawn_agent grantHostAccess must be a boolean");
+	if (input.grantHostAccess === true && remoteHost === undefined)
+		throw new Error("spawn_agent grantHostAccess requires a host on another machine");
 	if (remoteHost !== undefined && input.context === "inherit") {
 		throw new Error('spawn_agent on another host starts a fresh session; context "inherit" is unavailable');
 	}

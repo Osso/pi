@@ -12,6 +12,7 @@ import { handleMoveSession } from "./server-move-source.ts";
 import { handleMoveSessionReceive } from "./server-move-target.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
+import { isIssuedRemoteGrant, storeHeldRemoteGrant } from "./server-remote-grants.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
 import {
 	handleArchiveSession,
@@ -286,7 +287,8 @@ async function handleStartSession({
 	respond,
 	fail,
 }: CommandContext): Promise<void> {
-	if (client.viaHubLink && !allowRemoteExecution && (frame.toolSession === true || frame.parent !== undefined))
+	const remoteExecution = frame.toolSession === true || frame.parent !== undefined;
+	if (client.viaHubLink && !allowRemoteExecution && remoteExecution && !isIssuedRemoteGrant(frame.grant))
 		return fail(
 			"remote_execution_refused",
 			`${serverHostId()} refuses remote tools and sub-agents (server.allowRemoteExecution is false)`,
@@ -318,6 +320,16 @@ export async function restoreOwnedSessions(workers: Map<string, Worker>): Promis
 			console.error(`pi server: not reopening session ${sessionId}: ${errorMessage(error)}`);
 		}
 	}
+}
+
+/** Keeps a remote execution grant that another machine issued to a session this server runs. */
+async function handleStoreRemoteGrant({ frame, workers, respond, fail }: CommandContext): Promise<void> {
+	const { sessionId, grantorHostId, token } = frame;
+	if (typeof sessionId !== "string" || typeof grantorHostId !== "string" || typeof token !== "string" || !token)
+		return fail("invalid_request", "store_remote_grant needs sessionId, grantorHostId and token");
+	if (!workers.has(sessionId)) return fail("not_managed", "Session is not owned by this server");
+	storeHeldRemoteGrant(sessionId, grantorHostId, token);
+	return respond({});
 }
 
 async function handleStopSession({ frame, workers, respond, fail }: CommandContext): Promise<void> {
@@ -484,6 +496,7 @@ const commandHandlers: Record<string, CommandHandler> = {
 	list_sessions: handleListSessions,
 	start_session: handleStartSession,
 	stop_session: handleStopSession,
+	store_remote_grant: handleStoreRemoteGrant,
 	delete_session: handleDeleteSession,
 	rename_session: handleRenameSession,
 	archive_session: handleArchiveSession,

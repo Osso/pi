@@ -91,6 +91,7 @@ An offline spoke keeps its last snapshot on the hub until it reconnects. The hub
 - The agent records `transcript: { host, sessionId }` and no local path. When the parent restarts, the worker keeps running; the restarted parent attaches to it again, does not prompt it again, and waits until it is idle. `close_agent` sends `abort` to the worker.
 - `steer_agent` is not delivered to a remote child.
 - A target with `server.allowRemoteExecution: false` refuses the child; see [Refusing remote execution](#refusing-remote-execution).
+- `grantHostAccess: true` lets the child run tools and sub-agents on this machine when this machine refuses remote execution; see [Granting one session](#granting-one-session).
 
 ### Running tools on another machine
 
@@ -107,6 +108,18 @@ Set `server.allowRemoteExecution` to `false` on a spoke so that other machines c
 ```
 
 The spoke then refuses a `start_session` that arrives over its hub link with `toolSession: true` or `parent`. The error code is `remote_execution_refused` and the message is `<hostId> refuses remote tools and sub-agents (server.allowRemoteExecution is false)`. The remote `bash`, `pyrun_eval`, or `browser-cli` call, or the `spawn_agent` call, returns that error as its result and does not retry. The default is `true`. The server reads the setting when it starts.
+
+#### Granting one session
+
+A session on the spoke can start a child on another machine with `spawn_agent` `host` and `grantHostAccess: true`. The spoke then lets that child run tools and sub-agents on it, despite `allowRemoteExecution: false`:
+
+1. After the child's `start_session` succeeds, the spoke mints a random token and keeps only its SHA-256 hash in `remote-grants-issued.json` in its agent directory, with the child's host and session ID.
+2. The spoke sends `store_remote_grant` (`hostId`, `sessionId`, `grantorHostId`, `token`) to the child's machine. That server accepts it only for a session it runs and keeps the token in `remote-grants/<sessionId>.json` in its agent directory (mode `0600`).
+3. The child's remote tool sessions and remote `spawn_agent` calls to the spoke send the token as `grant` in `start_session`. The spoke accepts a `start_session` from its hub link with an issued grant.
+4. A local sub-agent of the child gets a copy of the child's grants, so the grant covers every tool call and sub-agent of that session tree.
+5. When the child finishes (completed, failed, or closed), the spoke removes the hash. The grant then refuses with `remote_execution_refused` again.
+
+`grantHostAccess` requires `host` on another machine. The grant is not a sandbox: the child gets the same access to the spoke as a local session, and anyone who can read the child machine's agent directory can use the token until the child finishes.
 
 The setting does not change:
 

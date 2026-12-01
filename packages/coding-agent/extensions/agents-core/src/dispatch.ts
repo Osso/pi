@@ -391,7 +391,9 @@ async function dispatchSpawnAgent(input: SpawnDispatchInput): Promise<AgentToolR
 	const profile = requireConfiguredAgentProfile(agentType, requestedAgentType, ctx);
 	const host = remoteHostTarget(params.host, "spawn_agent");
 	// A child on another host is a pi server worker there: a fresh session with that machine's model and tools.
-	const createSession = host ? createRemoteChildSessionFactory(store, host) : createChildSession;
+	const createSession = host
+		? createRemoteChildSessionFactory(store, host, { grantHostAccess: params.grantHostAccess === true })
+		: createChildSession;
 	const context = host ? "fresh" : (params.context ?? profile?.context ?? (consultationParent ? "fresh" : "inherit"));
 	const coordinator = createLifecycleCoordinator(store);
 	if (!coordinator) {

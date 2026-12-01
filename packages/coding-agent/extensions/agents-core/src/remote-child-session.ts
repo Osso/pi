@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { issueRemoteGrant, readHeldRemoteGrant, revokeRemoteGrants } from "../../../src/cli/server-remote-grants.ts";
 import { serverHostId } from "../../../src/cli/server-wire.ts";
 import type { ExtensionContext } from "../../../src/core/extensions/types.ts";
 import { isActiveLifecycle, type MultiAgentStore } from "../../../src/core/multi-agent-store.ts";
@@ -76,7 +77,10 @@ class RemoteChildSession implements ChildAgentSession {
 		// A child that is still active here was interrupted by a parent restart; the restarted parent reattaches it.
 		const finished = !agent || !isActiveLifecycle(agent.lifecycle);
 		try {
-			if (finished) await this.stopWorker();
+			if (finished) {
+				revokeRemoteGrants({ hostId: this.host, sessionId: this.sessionId });
+				await this.stopWorker();
+			}
 		} catch (error) {
 			console.error(
 				`Failed to stop remote child ${this.agentId} (session ${this.sessionId} on ${this.host}):`,
@@ -151,24 +155,40 @@ function describeParentAddress(ctx: ExtensionContext): string {
 	return `[You are a sub-agent of session ${sessionId} on host ${host}. Your final reply is returned to it. To message it before then, use send_agent_message with toAgentId "main", toSessionId "${sessionId}", toHost "${host}".]`;
 }
 
+/** Lets the child session run tools and sub-agents back on this machine; revoked when the child finishes. */
+async function grantHostAccess(hub: HubConnection, host: string, sessionId: string): Promise<void> {
+	const token = issueRemoteGrant({ hostId: host, sessionId });
+	await hub.request("store_remote_grant", { hostId: host, sessionId, grantorHostId: serverHostId(), token });
+}
+
 /**
  * Starts the child as a pi server worker on `host` in the agent's cwd, through the hub. `parent` makes it a sub-agent
- * session there, so that machine lists it only under this agent, not as a main session.
+ * session there, so that machine lists it only under this agent, not as a main session. `grantHostAccess` grants it
+ * tools and sub-agents on this machine before its first prompt.
  */
-export function createRemoteChildSessionFactory(store: MultiAgentStore, host: string): ChildAgentSessionFactory {
+export function createRemoteChildSessionFactory(
+	store: MultiAgentStore,
+	host: string,
+	options: { grantHostAccess?: boolean } = {},
+): ChildAgentSessionFactory {
 	return async ({ agent, ctx }) => {
 		const hub = await HubConnection.open(ctx);
+		let childSessionId: string | undefined;
 		try {
-			const parent = { hostId: serverHostId(), sessionId: ctx.sessionManager.getSessionId(), agentId: agent.id };
+			const sessionId = ctx.sessionManager.getSessionId();
+			const parent = { hostId: serverHostId(), sessionId, agentId: agent.id };
 			const started = await hub.request("start_session", {
 				hostId: host,
 				cwd: agent.cwd,
 				name: agent.displayName,
 				parent,
+				grant: readHeldRemoteGrant(sessionId, host),
 			});
-			const sessionId = String((started.session as Frame).sessionId);
-			return await attachRemoteChild(store, agent.id, host, hub, sessionId, describeParentAddress(ctx));
+			childSessionId = String((started.session as Frame).sessionId);
+			if (options.grantHostAccess) await grantHostAccess(hub, host, childSessionId);
+			return await attachRemoteChild(store, agent.id, host, hub, childSessionId, describeParentAddress(ctx));
 		} catch (error) {
+			if (childSessionId) revokeRemoteGrants({ hostId: host, sessionId: childSessionId });
 			hub.close();
 			throw error;
 		}
