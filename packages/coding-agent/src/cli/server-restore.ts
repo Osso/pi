@@ -1,9 +1,10 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
+import { isRemoteExecutionRequester, type RemoteExecutionRequester } from "./server-remote-execution.ts";
 
 /** A session a server worker owns: a restarted server reopens it in `cwd`. */
-export type OwnedSession = { sessionId: string; cwd: string };
+export type OwnedSession = { sessionId: string; cwd: string; requester?: RemoteExecutionRequester };
 
 function ownedSessionsPath(): string {
 	return join(getAgentDir(), "server-sessions.json");
@@ -11,7 +12,11 @@ function ownedSessionsPath(): string {
 
 function isOwnedSession(value: unknown): value is OwnedSession {
 	const session = value as Partial<OwnedSession> | null;
-	return typeof session?.sessionId === "string" && typeof session.cwd === "string";
+	return (
+		typeof session?.sessionId === "string" &&
+		typeof session.cwd === "string" &&
+		(session.requester === undefined || isRemoteExecutionRequester(session.requester))
+	);
 }
 
 /**

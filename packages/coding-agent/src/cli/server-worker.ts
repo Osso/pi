@@ -11,6 +11,7 @@ import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
 import type { ServerSessionSummary, Worker } from "./server-command.ts";
 import { workerLaunchPrefix } from "./server-launch.ts";
+import { REMOTE_EXECUTION_REQUESTER_ENV, type RemoteExecutionRequester } from "./server-remote-execution.ts";
 import { forgetOwnedSession } from "./server-restore.ts";
 import { readActiveSessionAgents } from "./server-session-agents.ts";
 
@@ -239,19 +240,21 @@ export function parseWorkerLine(worker: Worker, line: string): void {
  */
 export function startWorker(
 	cwd: string,
-	options: { resumePath?: string; name?: string; subagentOf?: string } = {},
+	options: { resumePath?: string; name?: string; subagentOf?: string; requester?: RemoteExecutionRequester } = {},
 ): Worker {
-	const { resumePath, name, subagentOf } = options;
+	const { resumePath, name, subagentOf, requester } = options;
 	const args = [...workerLaunchPrefix(), "--mode", "rpc"];
 	if (resumePath) args.push("--session", resumePath);
 	if (name) args.push("--name", name);
 	if (subagentOf) args.push("--subagent-of", subagentOf);
-	const child = spawn(process.execPath, args, { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+	const env = { ...process.env, [REMOTE_EXECUTION_REQUESTER_ENV]: requester && JSON.stringify(requester) };
+	const child = spawn(process.execPath, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 	const worker: Worker = {
 		child,
 		sessionId: "",
 		cwd,
 		name: name ?? null,
+		requester,
 		runtimeInstanceId: crypto.randomUUID(),
 		sequence: 0,
 		requestNumber: 0,

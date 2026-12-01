@@ -138,6 +138,7 @@ export class MultiAgentStore {
 	private nextAgentNumber = 1;
 	private nextMessageNumber = 1;
 	private restoreGeneration = 0;
+	private ownerSessionId: string | undefined;
 	/** @internal */
 	persistence: { controlDbPath: string; sessionPath: string } | undefined;
 	/** @internal */
@@ -426,7 +427,13 @@ export class MultiAgentStore {
 		this.persistence = controlDbPath && sessionPath ? { controlDbPath, sessionPath } : undefined;
 	}
 
+	/** The session that owns this runtime's store, also shared by its in-process children. */
+	getOwnerSessionId(): string | undefined {
+		return this.ownerSessionId;
+	}
+
 	restoreFromSessionManager(sessionManager: SessionManager): void {
+		this.ownerSessionId = sessionManager.getSessionId();
 		this.setPersistenceSessionManager(sessionManager);
 		this.restoreGeneration += 1;
 		const state = this.persistence

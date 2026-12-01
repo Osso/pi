@@ -254,7 +254,7 @@ See [Skills](skills.md#locations) for access to registered user skill files from
 |---------|------|---------|-------------|
 | `server.hub` | string | - | SSH destination of the `pi server` hub; see [Hub](server.md#hub) |
 | `server.hubCommand` | string[] | `ssh ... <hub> ~/.local/bin/pi server --link` | Command that opens the link to the hub |
-| `server.allowRemoteExecution` | boolean | `true` | `false` refuses remote tool calls and `spawn_agent` children that other machines start through the hub; see [Refusing remote execution](server.md#refusing-remote-execution) |
+| `server.allowRemoteExecution` | boolean | `true` | `false` requires a locally listed requester to start remote tool sessions or `spawn_agent` children through the hub; see [Refusing remote execution](server.md#refusing-remote-execution) |
 
 ### Supervisor
 

@@ -1,11 +1,14 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { expect, it } from "vitest";
 import { getControlDbPath } from "../../src/core/session-control-db.ts";
 import { listSessions } from "../../src/core/session-directory.ts";
-import { withHeadlessPi } from "./headless-pi.ts";
+import { type HeadlessPi, withHeadlessPi } from "./headless-pi.ts";
 import { type Frame, localHubCommand, type ServerClient, startDaemon, stopDaemon } from "./server-daemon-fixture.ts";
 
 const REFUSAL = "spoke-id refuses remote tools and sub-agents (server.allowRemoteExecution is false)";
+const ALLOW_LIST = "remote-execution-allow.json";
 
 async function waitForSpoke(client: ServerClient): Promise<void> {
 	const deadline = Date.now() + 30_000;
@@ -66,6 +69,7 @@ it("refuses remote tool sessions and sub-agents on a spoke with server.allowRemo
 						);
 						const bashResult = JSON.stringify(afterBash.messages.at(-1));
 						expect(bashResult).toContain(`remote_execution_refused: ${REFUSAL}`);
+						expect(bashResult).toContain(ALLOW_LIST);
 						expect(bashResult).not.toContain("ran-on-spoke");
 
 						parent.respondToLlmRequest(
@@ -143,6 +147,104 @@ it("refuses remote tool sessions and sub-agents on a spoke with server.allowRemo
 					sessionId: localSession.sessionId,
 					runtimeInstanceId: localSession.runtimeInstanceId,
 				});
+			} finally {
+				hub.client.close();
+				spoke.client.close();
+				await stopDaemon(spoke.daemon, spoke.runtimeDir);
+				await stopDaemon(hub.daemon, hub.runtimeDir);
+			}
+		});
+	});
+}, 180_000);
+
+function remoteBashParams(cwd: string) {
+	return { host: "spoke-id", cwd, command: 'printf "worker-host=%s\\n" "$PI_SERVER_HOST_ID"' };
+}
+
+async function callRemoteBash(parent: HeadlessPi, cwd: string) {
+	const response = await parent.send({ type: "call_tool", toolName: "bash", params: remoteBashParams(cwd) });
+	if (response.command !== "call_tool" || !response.success) throw new Error(JSON.stringify(response));
+	return response.data.result;
+}
+
+async function checkAllowedChild(parent: HeadlessPi, cwd: string): Promise<void> {
+	const displayName = "spoke-probe";
+	const spawned = await parent.send({
+		type: "call_tool",
+		toolName: "spawn_agent",
+		params: { context: "fresh", displayName, prompt: "Check the spoke's host ID." },
+	});
+	expect(spawned).toMatchObject({ success: true, data: { result: { details: { dispatched: true } } } });
+	const child = await parent.waitForAgent(
+		(agent) => agent.displayName === displayName && agent.lifecycle === "running",
+	);
+	const first = await parent.waitForLlmRequest((request) => request.agentId === child.id);
+	expect(first.sessionId).not.toBe(parent.sessionId);
+	parent.respondToLlmRequest(
+		first.id,
+		fauxAssistantMessage(fauxToolCall("bash", remoteBashParams(cwd)), { stopReason: "toolUse" }),
+	);
+	const afterBash = await parent.waitForLlmRequest(
+		(request) => request.agentId === child.id && request.id !== first.id,
+	);
+	expect(JSON.stringify(afterBash.messages.at(-1))).toContain("worker-host=spoke-id");
+	parent.respondToLlmRequest(afterBash.id, endTurn("Spoke checked"));
+	await parent.waitForAgent((agent) => agent.id === child.id && agent.lifecycle === "completed");
+}
+
+it("uses the local allow list for new remote workers, including requests from a listed session's local child", async () => {
+	await withHeadlessPi(async (hubAgent) => {
+		await withHeadlessPi(async (spokeAgent) => {
+			const hub = await startDaemon(hubAgent, null, { hostId: "hub-id", hub: "hub-id" });
+			const spoke = await startDaemon(spokeAgent, null, {
+				hostId: "spoke-id",
+				hub: "hub-id",
+				hubCommand: localHubCommand(hub.runtimeDir),
+				allowRemoteExecution: false,
+			});
+			try {
+				await waitForSpoke(hub.client);
+				await withHeadlessPi(
+					async (parent) => {
+						const path = join(spokeAgent.paths.agentDir, ALLOW_LIST);
+						const requester = { hostId: "hub-id", sessionId: parent.sessionId };
+						const cwd = spokeAgent.paths.workspaceDir;
+						writeFileSync(
+							path,
+							JSON.stringify({
+								sessions: [
+									{ ...requester, hostId: "other-host" },
+									{ ...requester, sessionId: "other-session" },
+								],
+							}),
+						);
+						const unlisted = await callRemoteBash(parent, cwd);
+						expect(JSON.stringify(unlisted.content)).toContain("remote_execution_refused");
+						expect(liveSpokeSessions(spokeAgent)).toHaveLength(0);
+
+						writeFileSync(path, JSON.stringify({ sessions: [requester, { hostId: "missing-session" }] }));
+						const malformed = await callRemoteBash(parent, cwd);
+						expect(JSON.stringify(malformed.content)).toContain(
+							`remote_execution_refused: ${REFUSAL}: cannot read remote execution allow list ${path}`,
+						);
+						expect(liveSpokeSessions(spokeAgent)).toHaveLength(0);
+
+						writeFileSync(path, JSON.stringify({ sessions: [requester] }));
+						const allowed = await callRemoteBash(parent, cwd);
+						expect(JSON.stringify(allowed.content)).toContain("worker-host=spoke-id");
+						await checkAllowedChild(parent, cwd);
+
+						writeFileSync(path, JSON.stringify({ sessions: [] }));
+						// A different cwd requires a new worker rather than using the already authorized tool session.
+						const revoked = await callRemoteBash(parent, spokeAgent.paths.tempDir);
+						expect(JSON.stringify(revoked.content)).toContain("remote_execution_refused");
+						expect(JSON.stringify(revoked.content)).not.toContain("worker-host=spoke-id");
+					},
+					{
+						env: { PI_SERVER_HOST_ID: "hub-id", XDG_RUNTIME_DIR: hub.runtimeDir },
+						settings: { server: { hub: "hub-id" } },
+					},
+				);
 			} finally {
 				hub.client.close();
 				spoke.client.close();

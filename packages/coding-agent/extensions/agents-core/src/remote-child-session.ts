@@ -3,7 +3,7 @@ import { serverHostId } from "../../../src/cli/server-wire.ts";
 import type { ExtensionContext } from "../../../src/core/extensions/types.ts";
 import { isActiveLifecycle, type MultiAgentStore } from "../../../src/core/multi-agent-store.ts";
 import type { AttachedSessionFactory, ChildAgentSession, ChildAgentSessionFactory } from "./contracts.ts";
-import { HubConnection } from "./remote-host.ts";
+import { HubConnection, remoteExecutionRequester } from "./remote-host.ts";
 
 type Frame = Record<string, unknown>;
 
@@ -165,6 +165,7 @@ export function createRemoteChildSessionFactory(store: MultiAgentStore, host: st
 				cwd: agent.cwd,
 				name: agent.displayName,
 				parent,
+				requester: remoteExecutionRequester(ctx),
 			});
 			const sessionId = String((started.session as Frame).sessionId);
 			return await attachRemoteChild(store, agent.id, host, hub, sessionId, describeParentAddress(ctx));

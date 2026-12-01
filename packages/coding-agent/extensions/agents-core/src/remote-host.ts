@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import type { Readable, Writable } from "node:stream";
+import {
+	type RemoteExecutionRequester,
+	readInheritedRemoteExecutionRequester,
+} from "../../../src/cli/server-remote-execution.ts";
 import { defaultHubCommand, readFrames, serverHostId, socketPath, writeFrame } from "../../../src/cli/server-wire.ts";
 import type { ExtensionContext } from "../../../src/core/extensions/types.ts";
 
@@ -117,8 +121,24 @@ interface RemoteToolSession {
 	runtimeInstanceId: string;
 }
 
-async function startRemoteToolSession(hub: HubConnection, host: string, cwd: string): Promise<RemoteToolSession> {
-	const started = await hub.request("start_session", { hostId: host, cwd, toolSession: true });
+/** In-process children share the session owner's store but have their own transcript IDs. */
+export function remoteExecutionRequester(ctx: ExtensionContext): RemoteExecutionRequester {
+	const inherited = readInheritedRemoteExecutionRequester();
+	if (inherited) return inherited;
+	const sessionId = ctx.multiAgentAgentId
+		? ctx.multiAgentStore?.getOwnerSessionId()
+		: ctx.sessionManager.getSessionId();
+	if (!sessionId) throw new Error("Cannot identify the main session for remote execution");
+	return { hostId: serverHostId(), sessionId };
+}
+
+async function startRemoteToolSession(
+	hub: HubConnection,
+	host: string,
+	cwd: string,
+	requester: RemoteExecutionRequester,
+): Promise<RemoteToolSession> {
+	const started = await hub.request("start_session", { hostId: host, cwd, toolSession: true, requester });
 	const startedSession = started.session as Frame | undefined;
 	const sessionId = String(startedSession?.sessionId ?? "");
 	const runtimeInstanceId = String(startedSession?.runtimeInstanceId ?? "");
@@ -191,7 +211,7 @@ async function openCachedRemoteToolSession(
 ): Promise<CachedRemoteToolSession> {
 	const hub = await HubConnection.open(ctx);
 	try {
-		return { hub, host, session: await startRemoteToolSession(hub, host, cwd) };
+		return { hub, host, session: await startRemoteToolSession(hub, host, cwd, remoteExecutionRequester(ctx)) };
 	} catch (error) {
 		hub.close();
 		throw error;

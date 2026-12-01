@@ -12,6 +12,11 @@ import { handleMoveSession } from "./server-move-source.ts";
 import { handleMoveSessionReceive } from "./server-move-target.ts";
 import { handleAnswerQuestion } from "./server-question-handlers.ts";
 import { questionStoreHost, questionSummaries } from "./server-question-utils.ts";
+import {
+	isRemoteExecutionRequester,
+	type RemoteExecutionRequester,
+	readRemoteExecutionRefusal,
+} from "./server-remote-execution.ts";
 import { forgetOwnedSession, readOwnedSessions, rememberOwnedSession } from "./server-restore.ts";
 import {
 	handleArchiveSession,
@@ -86,6 +91,8 @@ export type Worker = {
 	stderr: string;
 	/** Runs another machine's remote tool calls: not listed and not reopened after a restart. */
 	toolSession?: boolean;
+	/** The main session at the root of the remote worker's agent tree. */
+	requester?: RemoteExecutionRequester;
 };
 
 type Attachment = {
@@ -114,7 +121,7 @@ export type ServerState = {
 	hub?: ServerHub;
 	/** Sends a frame through the hub to another machine; absent on a server without `server.hub`. */
 	hubRequest?: HubRequest;
-	/** `server.allowRemoteExecution`: false refuses tool sessions and sub-agents that arrive over the hub link. */
+	/** `server.allowRemoteExecution`: false requires a locally listed requester for remote execution over the hub link. */
 	allowRemoteExecution: boolean;
 };
 
@@ -263,7 +270,7 @@ async function registerStartedWorker(
 			throw new Error("Session is already managed by this server");
 		workers.delete(reservation);
 		workers.set(sessionId, worker);
-		if (!worker.toolSession) rememberOwnedSession({ sessionId, cwd: worker.cwd });
+		if (!worker.toolSession) rememberOwnedSession({ sessionId, cwd: worker.cwd, requester: worker.requester });
 		// A worker that exits on its own is no longer owned; the directory then lists the session as ended.
 		// One that quit (exit 0) stays ended; one killed with the server (signal, crash) reopens with it.
 		worker.child.once("exit", (code) => {
@@ -286,15 +293,25 @@ async function handleStartSession({
 	respond,
 	fail,
 }: CommandContext): Promise<void> {
-	if (client.viaHubLink && !allowRemoteExecution && (frame.toolSession === true || frame.parent !== undefined))
-		return fail(
-			"remote_execution_refused",
-			`${serverHostId()} refuses remote tools and sub-agents (server.allowRemoteExecution is false)`,
-		);
+	const remoteExecution = frame.toolSession === true || frame.parent !== undefined;
+	const claimed = frame.requester;
+	const requester =
+		remoteExecution && isRemoteExecutionRequester(claimed)
+			? { hostId: claimed.hostId, sessionId: claimed.sessionId }
+			: undefined;
+	if (client.viaHubLink && remoteExecution && !allowRemoteExecution) {
+		const refusal = await readRemoteExecutionRefusal(requester);
+		if (refusal) return fail("remote_execution_refused", refusal);
+	}
 	const request = validateSessionStart(frame, workers, fail);
 	if (!request) return;
 	const name = typeof frame.name === "string" ? frame.name : undefined;
-	const worker = startWorker(request.cwd, { resumePath: request.resumePath, name, subagentOf: request.subagentOf });
+	const worker = startWorker(request.cwd, {
+		resumePath: request.resumePath,
+		name,
+		subagentOf: request.subagentOf,
+		requester,
+	});
 	worker.toolSession = frame.toolSession === true;
 	const sessionId = await registerStartedWorker(worker, workers, request.resumeSessionId);
 	return respond({ session: sessionSummaryForId(workers, sessionId) });
@@ -305,14 +322,18 @@ async function handleStartSession({
  * worker continues an interrupted run on its own (`continueRestoredSession`).
  */
 export async function restoreOwnedSessions(workers: Map<string, Worker>): Promise<void> {
-	for (const { sessionId, cwd } of readOwnedSessions()) {
+	for (const { sessionId, cwd, requester } of readOwnedSessions()) {
 		// A client may have reopened it while an earlier one was restoring.
 		if (workers.has(sessionId)) continue;
 		try {
 			const saved = sessionSummaryForId(workers, sessionId);
 			if (!saved?.sessionPath) throw new Error("it is not in the session directory");
 			if (saved.status !== "ended") throw new Error("it has a live writer");
-			await registerStartedWorker(startWorker(cwd, { resumePath: saved.sessionPath }), workers, sessionId);
+			await registerStartedWorker(
+				startWorker(cwd, { resumePath: saved.sessionPath, requester }),
+				workers,
+				sessionId,
+			);
 		} catch (error) {
 			if (!workers.has(sessionId)) forgetOwnedSession(sessionId);
 			console.error(`pi server: not reopening session ${sessionId}: ${errorMessage(error)}`);

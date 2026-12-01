@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { expect, it } from "vitest";
 import { getControlDbPath } from "../../src/core/session-control-db.ts";
 import { SessionManager } from "../../src/core/session-manager.ts";
-import { withHeadlessPi } from "./headless-pi.ts";
+import { type HeadlessLlmRequest, type HeadlessPi, withHeadlessPi } from "./headless-pi.ts";
 import { type Frame, localHubCommand, type ServerClient, startDaemon, stopDaemon } from "./server-daemon-fixture.ts";
 
 function endTurn(text: string): ReturnType<typeof fauxAssistantMessage> {
@@ -20,14 +20,14 @@ async function listSessions(client: ServerClient, hostId?: string): Promise<Fram
 	return (response.data as { sessions: Frame[] }).sessions;
 }
 
-async function waitForSpokeOnline(client: ServerClient): Promise<void> {
+async function waitForSpokeOnline(client: ServerClient, hostId: string): Promise<void> {
 	const deadline = Date.now() + 30_000;
 	while (Date.now() < deadline) {
 		const machines = ((await client.request("list_machines")).data as { machines: Frame[] }).machines;
-		if (machines.some((machine) => machine.hostId === "spoke-id" && machine.status === "online")) return;
+		if (machines.some((machine) => machine.hostId === hostId && machine.status === "online")) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
-	throw new Error("Timed out waiting for the spoke link");
+	throw new Error(`Timed out waiting for the ${hostId} spoke link`);
 }
 
 /** Reopens the remote child once its worker is stopped; until then start_session fails with already_running. */
@@ -50,9 +50,51 @@ function countUserMessages(sessionPath: string): number {
 		.filter((entry) => entry.type === "message" && entry.message?.role === "user").length;
 }
 
+async function checkChildCanRunRemoteTool(
+	hub: Awaited<ReturnType<typeof startDaemon>>,
+	spokeAgent: HeadlessPi,
+	childRequest: HeadlessLlmRequest,
+	mainSessionId: string,
+): Promise<HeadlessLlmRequest> {
+	return withHeadlessPi(async (targetAgent) => {
+		const target = await startDaemon(targetAgent, null, {
+			hostId: "target-id",
+			hub: "hub-id",
+			hubCommand: localHubCommand(hub.runtimeDir),
+			allowRemoteExecution: false,
+		});
+		try {
+			await waitForSpokeOnline(hub.client, "target-id");
+			writeFileSync(
+				join(targetAgent.paths.agentDir, "remote-execution-allow.json"),
+				JSON.stringify({ sessions: [{ hostId: "hub-id", sessionId: mainSessionId }] }),
+			);
+			spokeAgent.respondToLlmRequest(
+				childRequest.id,
+				fauxAssistantMessage(
+					fauxToolCall("bash", {
+						host: "target-id",
+						cwd: targetAgent.paths.workspaceDir,
+						command: 'printf "worker-host=%s\\n" "$PI_SERVER_HOST_ID"',
+					}),
+					{ stopReason: "toolUse" },
+				),
+			);
+			const afterBash = await spokeAgent.waitForLlmRequest(
+				(request) => request.sessionId === childRequest.sessionId && request.id !== childRequest.id,
+			);
+			expect(JSON.stringify(afterBash.messages.at(-1))).toContain("worker-host=target-id");
+			return afterBash;
+		} finally {
+			target.client.close();
+			await stopDaemon(target.daemon, target.runtimeDir);
+		}
+	});
+}
+
 // A hub-started child on another machine was a main session there, so that machine's list_sessions and `pi -r`
 // listed it on its own as well as under its parent's agents.
-it("runs a spawn_agent child on another host as a sub-agent session there and routes its result across a parent restart", async () => {
+it("runs an allow-listed spawn_agent child on another host and routes its result across a parent restart", async () => {
 	const hubRuntimeDir = mkdtempSync(join(tmpdir(), "pi-remote-spawn-hub-"));
 	try {
 		await withHeadlessPi(async (spokeAgent) => {
@@ -68,9 +110,10 @@ it("runs a spawn_agent child on another host as a sub-agent session there and ro
 						hostId: "spoke-id",
 						hub: "hub-id",
 						hubCommand: localHubCommand(hubRuntimeDir),
+						allowRemoteExecution: false,
 					});
 					try {
-						await waitForSpokeOnline(hub.client);
+						await waitForSpokeOnline(hub.client, "spoke-id");
 						// Restart to load the daemon's settings; the unsaved session reopens at its file with a new session ID.
 						await parent.restart();
 						const assignment = "Count the files in the spoke workspace.";
@@ -78,6 +121,12 @@ it("runs a spawn_agent child on another host as a sub-agent session there and ro
 							success: true,
 						});
 						const initial = await parent.waitForLlmRequest((request) => request.agentId === null);
+						const remoteRootId = initial.sessionId;
+						if (!remoteRootId) throw new Error("The main request did not include a session ID");
+						writeFileSync(
+							join(spokeAgent.paths.agentDir, "remote-execution-allow.json"),
+							JSON.stringify({ sessions: [{ hostId: "hub-id", sessionId: remoteRootId }] }),
+						);
 						parent.respondToLlmRequest(
 							initial.id,
 							fauxAssistantMessage(
@@ -132,8 +181,9 @@ it("runs a spawn_agent child on another host as a sub-agent session there and ro
 						parent.respondToLlmRequest(restoredMain.id, endTurn("Parent recovered"));
 						await parent.waitForEvent((event) => event.type === "agent_end");
 
+						const afterBash = await checkChildCanRunRemoteTool(hub, spokeAgent, childRequest, remoteRootId);
 						const completion = "The spoke workspace has 3 files.";
-						spokeAgent.respondToLlmRequest(childRequest.id, endTurn(completion));
+						spokeAgent.respondToLlmRequest(afterBash.id, endTurn(completion));
 						const completed = await parent.waitForAgent(
 							(candidate) => candidate.id === child.id && candidate.lifecycle === "completed",
 						);
