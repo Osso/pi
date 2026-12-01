@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
@@ -92,8 +93,12 @@ it("lets a granted remote child run tools back on a spoke that refuses remote ex
 						const heldPath = join(hubAgent.paths.agentDir, "remote-grants", `${childSessionId}.json`);
 						const token = (JSON.parse(readFileSync(heldPath, "utf8")) as Record<string, string>)["spoke-id"];
 						expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-						const issuedPath = join(parent.paths.agentDir, "remote-grants-issued.json");
-						expect(readFileSync(issuedPath, "utf8")).not.toContain(token);
+						const issuedDir = join(parent.paths.agentDir, "remote-grants-issued");
+						const tokenHash = createHash("sha256")
+							.update(token ?? "")
+							.digest("hex");
+						expect(readdirSync(issuedDir)).toEqual([`${tokenHash}.json`]);
+						expect(readFileSync(join(issuedDir, `${tokenHash}.json`), "utf8")).not.toContain(token);
 
 						// The child's bash call on the spoke runs there.
 						const childRequest = await hubAgent.waitForLlmRequest(
@@ -184,8 +189,7 @@ it("lets a granted remote child run tools back on a spoke that refuses remote ex
 						parent.respondToLlmRequest(notice.id, endTurn("Done"));
 						const revoked = await waitForRefusedGrant(hub.client, parent.paths.workspaceDir, token);
 						expect(revoked).toMatchObject({ success: false, error: { code: "remote_execution_refused" } });
-						expect(existsSync(issuedPath)).toBe(true);
-						expect(readFileSync(issuedPath, "utf8").trim()).toBe("{}");
+						expect(readdirSync(issuedDir)).toEqual([]);
 					} finally {
 						hub.client.close();
 						spoke.client.close();

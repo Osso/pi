@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "../config.ts";
 
@@ -9,16 +9,15 @@ import { getAgentDir } from "../config.ts";
  * grantee's machine keeps the token for that session and sends it with its `start_session` requests to the grantor.
  */
 
-type IssuedGrant = { hostId: string; sessionId: string; createdAt: string };
-
 const SESSION_ID = /^[A-Za-z0-9._-]+$/;
 
 function hashToken(token: string): string {
 	return createHash("sha256").update(token).digest("hex");
 }
 
-function issuedGrantsPath(agentDir: string): string {
-	return join(agentDir, "remote-grants-issued.json");
+/** One file per issued grant, named by the token's hash, so concurrent issue and revoke never rewrite each other. */
+function issuedGrantsDir(agentDir: string): string {
+	return join(agentDir, "remote-grants-issued");
 }
 
 function heldGrantPath(agentDir: string, sessionId: string): string {
@@ -42,29 +41,27 @@ function writePrivateJson(path: string, value: unknown): void {
 /** On the grantor: mints a token for the grantee session and records only its hash. */
 export function issueRemoteGrant(grantee: { hostId: string; sessionId: string }, agentDir = getAgentDir()): string {
 	const token = randomBytes(32).toString("base64url");
-	const path = issuedGrantsPath(agentDir);
-	const issued = readJson<IssuedGrant>(path);
-	issued[hashToken(token)] = { ...grantee, createdAt: new Date().toISOString() };
-	writePrivateJson(path, issued);
+	const grant = { ...grantee, createdAt: new Date().toISOString() };
+	writePrivateJson(join(issuedGrantsDir(agentDir), `${hashToken(token)}.json`), grant);
 	return token;
 }
 
 /** On the grantor: drops every grant issued to the grantee session. */
 export function revokeRemoteGrants(grantee: { hostId: string; sessionId: string }, agentDir = getAgentDir()): void {
-	const path = issuedGrantsPath(agentDir);
-	const issued = readJson<IssuedGrant>(path);
-	const kept = Object.fromEntries(
-		Object.entries(issued).filter(
-			([, grant]) => grant.hostId !== grantee.hostId || grant.sessionId !== grantee.sessionId,
-		),
-	);
-	if (Object.keys(kept).length !== Object.keys(issued).length) writePrivateJson(path, kept);
+	const dir = issuedGrantsDir(agentDir);
+	if (!existsSync(dir)) return;
+	for (const name of readdirSync(dir)) {
+		if (!name.endsWith(".json")) continue;
+		const path = join(dir, name);
+		const grant = readJson<string>(path);
+		if (grant.hostId === grantee.hostId && grant.sessionId === grantee.sessionId) rmSync(path, { force: true });
+	}
 }
 
 /** On the grantor: whether `token` is a grant this machine issued and has not revoked. */
 export function isIssuedRemoteGrant(token: unknown, agentDir = getAgentDir()): boolean {
 	if (typeof token !== "string" || !token) return false;
-	return Object.hasOwn(readJson<IssuedGrant>(issuedGrantsPath(agentDir)), hashToken(token));
+	return existsSync(join(issuedGrantsDir(agentDir), `${hashToken(token)}.json`));
 }
 
 /** On the grantee's machine: keeps the token the grantor host issued to this session. */

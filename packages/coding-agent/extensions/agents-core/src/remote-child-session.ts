@@ -204,6 +204,7 @@ export function createRemoteAttachedSessionFactory(store: MultiAgentStore): Atta
 		try {
 			return await attachRemoteChild(store, agent.id, transcript.host, hub, transcript.sessionId, undefined);
 		} catch (error) {
+			revokeRemoteGrants({ hostId: transcript.host, sessionId: transcript.sessionId });
 			hub.close();
 			throw error;
 		}
