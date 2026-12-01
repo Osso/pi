@@ -306,11 +306,16 @@ export async function runServer(): Promise<void> {
 		socket.once("close", () => sockets.delete(socket));
 		acceptConnection(socket, state, clients);
 	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(path, () => resolve());
-	});
-	chmodSync(path, SOCKET_MODE);
+	// The socket is created with the umask's mode: a client that connects before a later chmod would see it open.
+	const umask = process.umask(0o777 & ~SOCKET_MODE);
+	try {
+		await new Promise<void>((resolve, reject) => {
+			server.once("error", reject);
+			server.listen(path, () => resolve());
+		});
+	} finally {
+		process.umask(umask);
+	}
 	const updateTimer = setInterval(state.publishUpdates, 500);
 	hub?.startLoadSampling();
 	restoreOwnedSessions(workers).catch((error) =>
