@@ -5,10 +5,11 @@ import {
 	getControlDbPath,
 	listResumeSessionMetadata,
 	listSessionHealth,
+	retainControlDbConnection,
 	writeSessionName,
 } from "../core/session-control-db.ts";
 import type { CommandContext, ServerSessionSummary, Worker } from "./server-command.ts";
-import { rpcCommand, sessionSummaries } from "./server-worker.ts";
+import { listVisibleSessionIdsAmong, rpcCommand, sessionSummaries } from "./server-worker.ts";
 
 /** `list_archived_sessions` returns at most this many sessions. */
 const ARCHIVED_SESSIONS_LIMIT = 500;
@@ -66,20 +67,20 @@ export async function handleArchiveSession({
  * restoring that copy would list the ID twice.
  */
 function archivedSessions(controlDbPath: string, workers: Map<string, Worker>): SessionMetadata[] {
-	const seen = new Set(sessionSummaries(workers).map((session) => session.sessionId));
-	return listResumeSessionMetadata(controlDbPath, { archived: true }).filter((session) => {
-		if (session.messageCount === 0 || isResidentSession({ id: session.id, path: session.sessionPath })) return false;
+	const candidates = listResumeSessionMetadata(controlDbPath, { archived: true }).filter(
+		(session) => session.messageCount !== 0 && !isResidentSession({ id: session.id, path: session.sessionPath }),
+	);
+	const seen = listVisibleSessionIdsAmong(controlDbPath, workers, new Set(candidates.map((session) => session.id)));
+	return candidates.filter((session) => {
 		if (seen.has(session.id)) return false;
 		seen.add(session.id);
 		return true;
 	});
 }
 
-/** Lists archived sessions as `list_sessions` entries: ended, with no attachment. */
-export async function handleListArchivedSessions({ workers, respond }: CommandContext): Promise<void> {
-	const controlDbPath = getControlDbPath();
+function listArchivedSessionSummaries(controlDbPath: string, workers: Map<string, Worker>): ServerSessionSummary[] {
 	const health = new Map(listSessionHealth(controlDbPath).map((record) => [record.sessionId, record] as const));
-	const sessions = archivedSessions(controlDbPath, workers)
+	return archivedSessions(controlDbPath, workers)
 		.slice(0, ARCHIVED_SESSIONS_LIMIT)
 		.map((session): ServerSessionSummary => {
 			const record = health.get(session.id);
@@ -98,7 +99,17 @@ export async function handleListArchivedSessions({ workers, respond }: CommandCo
 				sessionPath: session.sessionPath,
 			};
 		});
-	return respond({ sessions });
+}
+
+/** Lists archived sessions as `list_sessions` entries: ended, with no attachment. */
+export async function handleListArchivedSessions({ workers, respond }: CommandContext): Promise<void> {
+	const controlDbPath = getControlDbPath();
+	const release = retainControlDbConnection(controlDbPath);
+	try {
+		return respond({ sessions: listArchivedSessionSummaries(controlDbPath, workers) });
+	} finally {
+		release();
+	}
 }
 
 /** Restores an archived session as `pi -r` does: it returns to `list_sessions`, ended, and resumes with `start_session`. */

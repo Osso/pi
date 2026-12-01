@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/compat";
 import { expect, it } from "vitest";
+import { archivePersistedSession } from "../../src/core/session-archive-storage.ts";
 import {
 	getControlDbPath,
 	listDescendantSessionPaths,
@@ -26,9 +27,9 @@ async function waitForSpoke(hub: ServerClient): Promise<void> {
 function writeEndedSession(
 	agent: HeadlessPi,
 	firstMessage: string,
-	options: { parent?: string; timestamp?: string } = {},
+	options: { parent?: string; timestamp?: string; sessionId?: string } = {},
 ): { sessionId: string; sessionPath: string } {
-	const sessionId = randomUUID();
+	const sessionId = options.sessionId ?? randomUUID();
 	const timestamp = options.timestamp ?? new Date().toISOString();
 	const cwd = agent.paths.workspaceDir;
 	const header = { type: "session", version: 3, id: sessionId, timestamp, cwd, parentSession: options.parent };
@@ -47,7 +48,8 @@ function writeEndedSession(
 		model: "headless-faux-1",
 	};
 	const assistant = { type: "message", id: "e2", parentId: "e1", timestamp, message };
-	const text = `${[header, user, assistant].map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+	const entries = firstMessage ? [header, user, assistant] : [header];
+	const text = `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
 	// A sub-agent transcript is compressed, as a finished sub-agent leaves it.
 	const name = `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl${options.parent ? ".zst" : ""}`;
 	const sessionPath = join(agent.paths.sessionDir, name);
@@ -61,7 +63,7 @@ function writeEndedSession(
 		subagentName: options.parent ? "helper" : undefined,
 		createdAt: timestamp,
 		modifiedAt: timestamp,
-		messageCount: 2,
+		messageCount: entries.length - 1,
 		firstMessage,
 	});
 	return { sessionId, sessionPath };
@@ -165,5 +167,41 @@ it("archives a spoke session through the hub, lists it as archived, restores it,
 				await stopDaemon(hubDaemon.daemon, hubDaemon.runtimeDir);
 			}
 		});
+	});
+}, 120_000);
+
+it("hides an archived copy only when the active copy is visible and lists the newest archive once", async () => {
+	await withHeadlessPi(async (agent) => {
+		const { daemon, client, runtimeDir } = await startDaemon(agent, null);
+		try {
+			const controlDbPath = getControlDbPath(agent.paths.agentDir);
+			const visible = writeEndedSession(agent, "visible active copy");
+			const empty = writeEndedSession(agent, "");
+			const archiveCopy = (sessionId: string, firstMessage: string, timestamp: string) => {
+				const { sessionPath } = writeEndedSession(agent, firstMessage, { sessionId, timestamp });
+				return archivePersistedSession(controlDbPath, sessionPath);
+			};
+			archiveCopy(visible.sessionId, "hidden archive", "2026-01-03T00:00:00.000Z");
+			const newest = archiveCopy(empty.sessionId, "newer archive", "2026-01-02T00:00:00.000Z");
+			archiveCopy(empty.sessionId, "older archive", "2026-01-01T00:00:00.000Z");
+
+			const active = await client.request("list_sessions");
+			expect(active.success).toBe(true);
+			const activeCopies = (active.data as { sessions: Frame[] }).sessions.filter(
+				(session) => session.sessionId === visible.sessionId || session.sessionId === empty.sessionId,
+			);
+			expect(activeCopies).toMatchObject([{ sessionId: visible.sessionId, sessionPath: visible.sessionPath }]);
+			expect(await client.request("list_archived_sessions")).toMatchObject({
+				success: true,
+				data: { sessions: [{ sessionId: empty.sessionId, firstMessage: "newer archive", sessionPath: newest }] },
+			});
+			expect(await client.request("unarchive_session", { sessionId: visible.sessionId })).toMatchObject({
+				success: false,
+				error: { code: "not_found" },
+			});
+		} finally {
+			client.close();
+			await stopDaemon(daemon, runtimeDir);
+		}
 	});
 }, 120_000);

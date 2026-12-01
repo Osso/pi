@@ -3,7 +3,7 @@ import { getAgentDir } from "../config.ts";
 import type { ExtensionUIQuestion } from "../core/extensions/types.ts";
 import { isResidentSession } from "../core/resident-session.ts";
 import type { SessionMetadata } from "../core/session-control-db/types.ts";
-import { getControlDbPath, listResumeSessionMetadata } from "../core/session-control-db.ts";
+import { getControlDbPath, listActiveMainSessionIds, listResumeSessionMetadata } from "../core/session-control-db.ts";
 import { listSessions } from "../core/session-directory.ts";
 import type { SessionDirectoryEntry } from "../core/session-health.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
@@ -71,6 +71,35 @@ function workersBySessionId(workers: Map<string, Worker>): Map<string, Worker> {
 	return new Map([...workers.values()].map((worker) => [worker.sessionId, worker] as const));
 }
 
+function listVisibleSessionEntries(
+	controlDbPath: string,
+	owned: Map<string, Worker>,
+	resumable: Map<string, SessionMetadata>,
+): SessionDirectoryEntry[] {
+	return listSessions(controlDbPath, { includeEnded: true }).filter((entry) => {
+		const worker = owned.get(entry.sessionId);
+		const visible = worker || entry.status !== "ended" || resumable.has(entry.sessionId);
+		return visible && !worker?.toolSession;
+	});
+}
+
+/** Returns the candidate IDs that `list_sessions` would actually show, without building summaries. */
+export function listVisibleSessionIdsAmong(
+	controlDbPath: string,
+	workers: Map<string, Worker>,
+	candidates: Set<string>,
+): Set<string> {
+	if (candidates.size === 0 || !listActiveMainSessionIds(controlDbPath).some((id) => candidates.has(id))) {
+		return new Set();
+	}
+	const entries = listVisibleSessionEntries(
+		controlDbPath,
+		workersBySessionId(workers),
+		resumableSessions(controlDbPath),
+	);
+	return new Set(entries.map((entry) => entry.sessionId).filter((id) => candidates.has(id)));
+}
+
 /**
  * The sessions `pi -r` offers, plus every main session that runs now; unnamed ones carry their first message.
  * A session that is not ended carries its non-terminal sub-agents, when it has any. Remote tool sessions
@@ -80,11 +109,7 @@ export function sessionSummaries(workers: Map<string, Worker>): ServerSessionSum
 	const owned = workersBySessionId(workers);
 	const controlDbPath = getControlDbPath();
 	const resumable = resumableSessions(controlDbPath);
-	const listed = listSessions(controlDbPath, { includeEnded: true }).filter(
-		(entry) =>
-			!owned.get(entry.sessionId)?.toolSession &&
-			(owned.has(entry.sessionId) || entry.status !== "ended" || resumable.has(entry.sessionId)),
-	);
+	const listed = listVisibleSessionEntries(controlDbPath, owned, resumable);
 	return summarizeEntries(controlDbPath, listed, owned, resumable);
 }
 

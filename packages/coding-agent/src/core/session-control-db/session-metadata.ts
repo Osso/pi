@@ -316,6 +316,18 @@ export function listActiveMainSessionMetadata(controlDbPath: string): SessionMet
 	);
 }
 
+export function listActiveMainSessionIds(controlDbPath: string): string[] {
+	return withControlDb(controlDbPath, (db) => {
+		const rows = db
+			.prepare(
+				`SELECT id FROM session_metadata INDEXED BY session_metadata_main_idx
+				 WHERE archived_at IS NULL AND is_subagent = 0`,
+			)
+			.all() as Pick<SessionMetadataRow, "id">[];
+		return rows.map((row) => row.id);
+	});
+}
+
 export function listArchivedSessionMetadata(controlDbPath: string): SessionMetadata[] {
 	return listSessionMetadataByArchiveState(controlDbPath, true);
 }
@@ -343,6 +355,8 @@ export function listResumeSessionMetadata(
 ): SessionMetadata[] {
 	return withControlDb(controlDbPath, (db) => {
 		const predicates = [options.archived ? "archived_at IS NOT NULL" : "archived_at IS NULL", "is_subagent = 0"];
+		// Sorting the archived main rows is cheaper than walking the global time index, which includes sub-agents.
+		const index = options.archived ? " INDEXED BY session_metadata_main_idx" : "";
 		const values: string[] = [];
 		if (options.cwd) {
 			predicates.push("cwd = ?");
@@ -357,7 +371,7 @@ export function listResumeSessionMetadata(
 			.prepare(
 				`
 				SELECT ${SESSION_METADATA_COLUMNS}
-				FROM session_metadata
+				FROM session_metadata${index}
 				WHERE ${predicates.join(" AND ")}
 				ORDER BY modified_at DESC, updated_at DESC, session_path DESC
 				`,

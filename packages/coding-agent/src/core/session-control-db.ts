@@ -141,6 +141,7 @@ export {
 	findActiveSessionMetadataById,
 	findActiveSessionMetadataByName,
 	isSessionRootIndexed,
+	listActiveMainSessionIds,
 	listActiveMainSessionMetadata,
 	listActiveSessionMetadata,
 	listArchivedSessionMetadata,

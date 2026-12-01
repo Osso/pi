@@ -1542,6 +1542,7 @@
 - Fixed new-turn user messages waiting for slow extension preflight before appearing in the interactive transcript; the display now uses the authoritative transformed message once prepared, reconciles the later message event without duplication, and cleans up safely across transcript rebuilds and child-agent views.
 - Fixed disabled reasoning for Gemini 3.7 Flash to use LOW instead of the unsupported MINIMAL thinking level on Google AI Studio and Google Vertex.
 - Fixed Escape interrupting an active model turn while the built-in tree selector is open; Escape now closes the selector, while configured non-cancel interrupt bindings still interrupt.
+- Fixed slow `pi server` archived-session lists by reading the main-session index and skipping active session summaries.
 
 ### Removed
 
