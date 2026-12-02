@@ -301,6 +301,20 @@ export function listActiveSessionMetadata(controlDbPath: string): SessionMetadat
 	return listSessionMetadataByArchiveState(controlDbPath, false);
 }
 
+/** All non-archived paths for an exact ID, in directory order (including sub-agents). */
+export function listActiveSessionMetadataById(controlDbPath: string, id: string): SessionMetadata[] {
+	return withControlDb(controlDbPath, (db) => {
+		const rows = db
+			.prepare(
+				`SELECT ${SESSION_METADATA_COLUMNS} FROM session_metadata INDEXED BY session_metadata_id_idx
+				 WHERE id = ? AND archived_at IS NULL
+				 ORDER BY modified_at DESC, updated_at DESC, session_path DESC`,
+			)
+			.all(id) as SessionMetadataRow[];
+		return rows.map(sessionMetadataFromRow);
+	});
+}
+
 /** Non-archived sessions that are not sub-agents, newest first; reads only the main-session index. */
 export function listActiveMainSessionMetadata(controlDbPath: string): SessionMetadata[] {
 	return withControlDb(controlDbPath, (db) =>

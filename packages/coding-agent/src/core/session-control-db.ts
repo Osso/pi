@@ -144,6 +144,7 @@ export {
 	listActiveMainSessionIds,
 	listActiveMainSessionMetadata,
 	listActiveSessionMetadata,
+	listActiveSessionMetadataById,
 	listArchivedSessionMetadata,
 	listEmptyMainSessionCandidates,
 	listResumeSessionMetadata,

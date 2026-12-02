@@ -4,6 +4,7 @@ import {
 	listActiveSessionMetadata,
 	listRuntimeMailboxListeners,
 	listSessionHealth,
+	readSessionHealth,
 	retireRuntimeMailboxListener,
 	type SessionMetadata,
 	writeSessionHealth,
@@ -63,8 +64,9 @@ function reconcileCurrentMainSessionBindings(
 	controlDbPath: string,
 	now: Date,
 	isRuntimeProcessAlive: (pid: number) => boolean,
+	mainSessionId?: string,
 ): Map<string, CurrentMainSessionBinding> {
-	const listeners = listRuntimeMailboxListeners(controlDbPath)
+	const listeners = listRuntimeMailboxListeners(controlDbPath, mainSessionId)
 		.filter((listener) => listener.agentId === null)
 		.sort((left, right) => {
 			const updatedAtOrder = right.updatedAt.localeCompare(left.updatedAt);
@@ -193,6 +195,28 @@ function toDirectoryEntry(metadata: SessionMetadata, health: SessionHealthRecord
 		checkedGeneration: health.checkedGeneration,
 		eligibleToReceive: isSessionEligibleToReceive(health),
 	};
+}
+
+/** Resolve health for one selected metadata row without reconciling unrelated sessions. */
+export function readSessionDirectoryEntry(
+	controlDbPath: string,
+	metadata: SessionMetadata,
+	options: SessionDirectoryOptions = {},
+): SessionDirectoryEntry {
+	const now = resolveNow(options);
+	const nowIso = now.toISOString();
+	const health = readSessionHealth(controlDbPath, metadata.id) ?? emptySessionHealth(metadata.id, nowIso);
+	const healthMap = new Map([[metadata.id, health]]);
+	const bindings = reconcileCurrentMainSessionBindings(
+		controlDbPath,
+		now,
+		options.isRuntimeProcessAlive ?? isPiRuntimeProcessAlive,
+		metadata.id,
+	);
+	const binding = bindings.get(metadata.id);
+	if (binding) syncBoundSessionHealth(controlDbPath, metadata.id, binding, healthMap, now);
+	else retireUnboundSessionHealthIfNeeded(controlDbPath, metadata, healthMap, bindings, nowIso);
+	return toDirectoryEntry(metadata, healthMap.get(metadata.id) ?? health, now);
 }
 
 export function listSessions(controlDbPath: string, options: SessionDirectoryOptions = {}): SessionDirectoryEntry[] {

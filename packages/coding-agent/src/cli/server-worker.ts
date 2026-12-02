@@ -3,8 +3,13 @@ import { getAgentDir } from "../config.ts";
 import type { ExtensionUIQuestion } from "../core/extensions/types.ts";
 import { isResidentSession } from "../core/resident-session.ts";
 import type { SessionMetadata } from "../core/session-control-db/types.ts";
-import { getControlDbPath, listActiveMainSessionIds, listResumeSessionMetadata } from "../core/session-control-db.ts";
-import { listSessions } from "../core/session-directory.ts";
+import {
+	getControlDbPath,
+	listActiveMainSessionIds,
+	listActiveSessionMetadataById,
+	listResumeSessionMetadata,
+} from "../core/session-control-db.ts";
+import { listSessions, readSessionDirectoryEntry } from "../core/session-directory.ts";
 import type { SessionDirectoryEntry } from "../core/session-health.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
@@ -16,8 +21,15 @@ import { readActiveSessionAgents } from "./server-session-agents.ts";
 
 /** The sessions `pi -r` offers (indexed, not archived, not a sub-agent or resident, with messages), by id. */
 function resumableSessions(controlDbPath: string): Map<string, SessionMetadata> {
-	const sessions = listResumeSessionMetadata(controlDbPath, { archived: false }).filter(
-		(session) => session.messageCount > 0 && !isResidentSession({ id: session.id, path: session.sessionPath }),
+	return indexResumableSessions(listResumeSessionMetadata(controlDbPath, { archived: false }));
+}
+
+function indexResumableSessions(metadata: SessionMetadata[]): Map<string, SessionMetadata> {
+	const sessions = metadata.filter(
+		(session) =>
+			!session.isSubagent &&
+			session.messageCount > 0 &&
+			!isResidentSession({ id: session.id, path: session.sessionPath }),
 	);
 	return new Map(sessions.map((session) => [session.id, session] as const));
 }
@@ -117,11 +129,11 @@ export function sessionSummaries(workers: Map<string, Worker>): ServerSessionSum
 /** One non-archived session by ID, including the tool and sub-agent sessions that `sessionSummaries` leaves out. */
 export function sessionSummaryForId(workers: Map<string, Worker>, sessionId: string): ServerSessionSummary | undefined {
 	const controlDbPath = getControlDbPath();
-	const entry = listSessions(controlDbPath, { includeEnded: true, includeSubagents: true }).find(
-		(session) => session.sessionId === sessionId,
-	);
-	if (!entry) return undefined;
-	return summarizeEntries(controlDbPath, [entry], workersBySessionId(workers), resumableSessions(controlDbPath))[0];
+	const metadata = listActiveSessionMetadataById(controlDbPath, sessionId);
+	const newest = metadata[0];
+	if (!newest) return undefined;
+	const entry = readSessionDirectoryEntry(controlDbPath, newest);
+	return summarizeEntries(controlDbPath, [entry], workersBySessionId(workers), indexResumableSessions(metadata))[0];
 }
 
 /** Commands answered only when an extension command they run finishes, which can wait on a person in a dialog. */

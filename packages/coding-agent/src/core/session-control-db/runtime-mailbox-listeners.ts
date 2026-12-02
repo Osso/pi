@@ -51,8 +51,15 @@ export function readRuntimeMailboxListener(
 	});
 }
 
-export function listRuntimeMailboxListeners(controlDbPath: string): RuntimeMailboxListener[] {
+/** With a main-session ID, read only main listeners competing for that session's PID. */
+export function listRuntimeMailboxListeners(controlDbPath: string, mainSessionId?: string): RuntimeMailboxListener[] {
 	return withControlDb(controlDbPath, (db) => {
+		const predicate =
+			mainSessionId === undefined
+				? ""
+				: `WHERE recipient_agent_id_key = '' AND pid = (
+				SELECT pid FROM runtime_mailbox_listeners WHERE recipient_session_id = ? AND recipient_agent_id_key = ''
+			)`;
 		const rows = db
 			.prepare(
 				`
@@ -65,9 +72,10 @@ export function listRuntimeMailboxListeners(controlDbPath: string): RuntimeMailb
 					session_path_asserted_at,
 					updated_at
 				FROM runtime_mailbox_listeners
+				${predicate}
 				`,
 			)
-			.all() as RuntimeMailboxListedRow[];
+			.all(...(mainSessionId === undefined ? [] : [mainSessionId])) as RuntimeMailboxListedRow[];
 		return rows.map(runtimeMailboxListenerFromRow);
 	});
 }
