@@ -1549,6 +1549,7 @@
 - Fixed slow `pi server` archived-session lists by reading the main-session index and skipping active session summaries.
 - Fixed `pi --resume` replacing an indexed session with a blank session when its transcript is missing. The picker stays open and preserves the original session metadata.
 - Fixed `grep` ignoring directory-qualified exclusions for explicit file paths, such as `!src/*.ts` when searching `src/main.ts`.
+- Fixed `read` omitting the last line from truncation metadata when its bounded read reaches the end of a file without a final newline.
 
 ### Removed
 
