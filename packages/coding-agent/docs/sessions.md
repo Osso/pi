@@ -43,7 +43,7 @@ For read-only ANSI output of the current compaction-aware history (summary and r
 
 `/resume` opens an interactive session picker for the current project. `pi -r` (`--resume`) opens the same picker at startup.
 
-If you select an indexed session in the startup picker and its transcript is still missing after any archive restoration, Pi reports `Session transcript is missing: <path>` and keeps the picker open. The entry keeps its original session ID and preview. Pi does not create a replacement session.
+If you select an indexed session in the startup picker and neither transcript copy exists, Pi reports the missing transcript and keeps the picker open. The entry keeps its original session ID and preview. Pi does not create a replacement session.
 
 In the picker you can:
 

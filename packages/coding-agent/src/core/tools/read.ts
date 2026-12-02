@@ -607,9 +607,8 @@ function createReadToolDefinitionInternal(
 								const rangeHasMoreLines = buffer.length !== fileSize;
 								const firstLineCut = rangeLimited && allLines.length === 1;
 								// Drop a partial final line or the empty entry after a final newline.
-								if (rangeLimited && allLines.length > 1 && (rangeHasMoreLines || allLines.at(-1) === "")) {
-									allLines.pop();
-								}
+								const discardLastLine = rangeHasMoreLines || allLines.at(-1) === "";
+								if (rangeLimited && allLines.length > 1 && discardLastLine) allLines.pop();
 								// A final newline ends the last line; it does not start another one.
 								const endsWithNewline =
 									!rangeLimited && allLines.length > 1 && allLines[allLines.length - 1] === "";

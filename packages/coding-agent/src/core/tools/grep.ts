@@ -238,10 +238,11 @@ export function createGrepToolDefinition(
 						}
 
 						// Match explicit file exclusions relative to cwd, without changing the displayed basename.
-						const singleFileExcluded =
-							!isDirectory &&
-							glob?.startsWith("!") &&
-							!matchesGrepGlob(path.relative(cwd, searchPath).split(path.sep).join("/"), glob);
+						const fileExclusion = isDirectory || !glob?.startsWith("!") ? undefined : glob;
+						const fileExcluded =
+							fileExclusion &&
+							!matchesGrepGlob(path.relative(cwd, searchPath).split(path.sep).join("/"), fileExclusion);
+						const directoryGlob = isDirectory ? glob : undefined;
 
 						// Clamp so String() never yields exponent notation, which rg rejects.
 						const contextValue =
@@ -337,6 +338,7 @@ export function createGrepToolDefinition(
 						};
 
 						rl.on("line", (line) => {
+							if (fileExcluded) return;
 							if (!line.trim() || collectionDone) return;
 							let event: {
 								type?: unknown;
@@ -355,8 +357,7 @@ export function createGrepToolDefinition(
 							const filePath = decodeRgText(event.data?.path);
 							const lineNumber = event.data?.line_number;
 							if (!filePath || typeof lineNumber !== "number") return;
-							if (singleFileExcluded || (glob && isDirectory && !matchesGrepGlob(formatPath(filePath), glob)))
-								return;
+							if (directoryGlob && !matchesGrepGlob(formatPath(filePath), directoryGlob)) return;
 							// rg replaces lines over --max-columns with a placeholder; those are read from the file instead.
 							const text = event.data?.lines?.omitted ? undefined : decodeRgText(event.data?.lines);
 							if (collector.add({ filePath, lineNumber, isMatch: event.type === "match", text })) {
