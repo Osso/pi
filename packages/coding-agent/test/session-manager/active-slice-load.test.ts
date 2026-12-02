@@ -410,14 +410,12 @@ describe("active slice session loading", () => {
 		writeFileSync(file, content);
 
 		const fixture = resolve(__dirname, "open-session-fixture.ts");
-		const tsxLoader = resolve(__dirname, "../../../../node_modules/tsx/dist/loader.mjs");
-		const result = spawnSync(process.execPath, ["--max-old-space-size=64", "--import", tsxLoader, fixture, file], {
+		const result = spawnSync(process.execPath, ["--max-old-space-size=64", fixture, file], {
 			encoding: "utf8",
 			timeout: 5_000,
-			env: { ...process.env, TSX_TSCONFIG_PATH: resolve(__dirname, "../../../../tsconfig.json") },
 		});
 
-		expect(result.status, result.stderr).toBe(0);
+		expect(result.status, result.error?.message ?? (result.stderr || result.signal)).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual(["kept-1", "compaction-1", "after-1"]);
 	});
 
