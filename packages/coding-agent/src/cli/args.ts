@@ -81,6 +81,14 @@ const EPHEMERAL_SESSION_FLAGS = new Map<string, "noSession" | "noSupervisor">([
 	["--no-supervisor", "noSupervisor"],
 ]);
 
+const RESOURCE_PATH_FLAGS = new Map<string, "extensions" | "skills" | "promptTemplates" | "themes">([
+	["--extension", "extensions"],
+	["-e", "extensions"],
+	["--skill", "skills"],
+	["--prompt-template", "promptTemplates"],
+	["--theme", "themes"],
+]);
+
 export function parseArgs(args: string[]): Args {
 	const result: Args = {
 		messages: [],
@@ -96,6 +104,7 @@ export function parseArgs(args: string[]): Args {
 			if (value === undefined) throw new Error("Argument missing after validated option");
 			return value;
 		};
+		const resourcePathField = RESOURCE_PATH_FLAGS.get(arg);
 		const ephemeralSessionFlag = EPHEMERAL_SESSION_FLAGS.get(arg);
 		const isCommandPosition = result.print !== true && result.messages.length === 0 && result.fileArgs.length === 0;
 
@@ -251,20 +260,14 @@ export function parseArgs(args: string[]): Args {
 			}
 		} else if (arg === "--export" && i + 1 < args.length) {
 			result.export = consumeNext();
-		} else if ((arg === "--extension" || arg === "-e") && i + 1 < args.length) {
-			result.extensions = result.extensions ?? [];
-			result.extensions.push(consumeNext());
+		} else if (resourcePathField !== undefined) {
+			if (i + 1 === args.length) {
+				result.diagnostics.push({ type: "error", message: `${arg} requires a path` });
+			} else {
+				(result[resourcePathField] ??= []).push(consumeNext());
+			}
 		} else if (arg === "--no-extensions" || arg === "-ne") {
 			result.noExtensions = true;
-		} else if (arg === "--skill" && i + 1 < args.length) {
-			result.skills = result.skills ?? [];
-			result.skills.push(consumeNext());
-		} else if (arg === "--prompt-template" && i + 1 < args.length) {
-			result.promptTemplates = result.promptTemplates ?? [];
-			result.promptTemplates.push(consumeNext());
-		} else if (arg === "--theme" && i + 1 < args.length) {
-			result.themes = result.themes ?? [];
-			result.themes.push(consumeNext());
 		} else if (arg === "--no-skills" || arg === "-ns") {
 			result.noSkills = true;
 		} else if (arg === "--no-prompt-templates" || arg === "-np") {
