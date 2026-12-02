@@ -313,7 +313,7 @@ export class AgentSessionRuntime {
 		if (!controlDbPath) throw new Error("Current session has no control database path");
 		const restoredSessionPath = restoreArchivedSession(controlDbPath, sessionPath);
 		const sessionManager = SessionManager.open(restoredSessionPath, undefined, options?.cwdOverride, controlDbPath);
-		sessionManager.setMetadataControlDbPath(controlDbPath);
+		sessionManager.setMetadataControlDbPath(controlDbPath, { cwdOverride: options?.cwdOverride });
 		assertSessionCwdExists(sessionManager, this.cwd);
 		assertMainSessionRuntimeAvailable(controlDbPath, sessionManager.getSessionId());
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
@@ -565,14 +565,13 @@ export class AgentSessionRuntime {
 
 		const previousSessionFile = this.session.sessionFile;
 		if (this.session.sessionManager.isPersisted()) {
-			const currentSessionFile = this.session.sessionFile;
-			if (!currentSessionFile) {
+			if (!previousSessionFile) {
 				throw new Error("Persisted session is missing a session file");
 			}
 			const sessionDir = this.session.sessionManager.getSessionDir();
 			if (!targetLeafId) {
 				const sessionManager = SessionManager.create(this.cwd, sessionDir);
-				sessionManager.newSession({ parentSession: currentSessionFile });
+				sessionManager.newSession({ parentSession: previousSessionFile });
 				await this.teardownCurrent("fork", sessionManager.getSessionFile());
 				this.apply(
 					await this.createRuntime({
@@ -586,7 +585,8 @@ export class AgentSessionRuntime {
 				return { cancelled: false, selectedText };
 			}
 
-			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
+			const controlDbPath = this.session.sessionManager.getMetadataControlDbPath();
+			const sessionManager = SessionManager.open(previousSessionFile, sessionDir, this.cwd, controlDbPath);
 			const forkedSessionPath = sessionManager.createBranchedSession(targetLeafId);
 			if (!forkedSessionPath) {
 				throw new Error("Failed to create forked session");
@@ -649,10 +649,10 @@ export class AgentSessionRuntime {
 		const destinationPath = importDestinationPath(resolvedPath, sessionDir);
 		const beforeResult = await this.emitBeforeSwitch("resume", destinationPath);
 		if (beforeResult.cancelled) return beforeResult;
-
 		const previousSessionFile = this.session.sessionFile;
 		this.copyImportedSession(resolvedPath, destinationPath);
-		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
+		const controlDbPath = this.session.sessionManager.getMetadataControlDbPath();
+		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride, controlDbPath);
 		try {
 			assertSessionCwdExists(sessionManager, this.cwd);
 		} catch (error) {

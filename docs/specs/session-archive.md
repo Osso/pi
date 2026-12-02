@@ -9,6 +9,7 @@ Sessions archived through `/archive`, the resume picker, or `pi sessions archive
 - [x] Persist an archive timestamp in control-DB session metadata.
 - [x] Store sessions archived through `/archive`, the picker, or bulk archival as `.jsonl.zst` files.
 - [x] Restore an archived session to plain `.jsonl` storage and active metadata when it is resumed.
+- [x] When switching to an archived session with an explicitly selected working directory, keep that directory when reopening the restored transcript, even if the control DB records a different directory.
 - [x] Keep non-archived sessions and the sole live transcript for each resident Architect role as plain `.jsonl` files; opening a role preserves its live transcript, otherwise reuses the latest resident transcript, and prunes only inactive stale transcript files and metadata.
 - [x] Remove abandoned non-resident zero-message sessions at runtime teardown or replacement, and sweep only dead, fileless zero-message rows at startup.
 - [x] Preserve live, resident, archived, message-bearing, and recovery-persisted sessions during empty-session cleanup.
@@ -101,6 +102,7 @@ Sessions archived through `/archive`, the resume picker, or `pi sessions archive
 ## Tests asserting this spec
 
 - `packages/coding-agent/test/idle-session-archive.test.ts` — age boundary, byte identity, metadata, permissions, real-process file references, active DB agents/listeners, no-clobber, and cross-process startup races at source inspection and archive publication.
+- `packages/coding-agent/test/suite/regressions/reopen-archived-session-cwd-restart.test.ts` — verifies the workspace selected when reopening an archived session remains in use after a restart with a live child.
 - `packages/coding-agent/test/fixtures/idle-session-archive/race-worker.ts` — independent Pi worker fixture for those races; assertions cover the winning archive's bytes and control-DB metadata.
 - `packages/coding-agent/test/archived-transcript-readers.test.ts` — read-only history, headers, entries, fork, goal references, export, and resumed search parity.
 - `packages/coding-agent/test/session-manager/session-load-parity.test.ts` — baseline plain-loader state, zero/one/two compactions, cwd ancestors, abandoned branches, viewer state, HTML/terminal exports, search, forks, SQLite settings, and goal-reference parity.
