@@ -88,6 +88,24 @@ describe("Input component", () => {
 		});
 	});
 
+	it("appends text to a prefilled value and undoes edits back to the prefill", () => {
+		const input = new Input();
+		input.setValue("son");
+
+		typeText(input, "net");
+		assert.strictEqual(input.getValue(), "sonnet");
+
+		input.handleInput("\x7f"); // Backspace
+		assert.strictEqual(input.getValue(), "sonne");
+
+		input.handleInput("\x1f"); // Undo Backspace
+		assert.strictEqual(input.getValue(), "sonnet");
+		input.handleInput("\x1f"); // Undo typing
+		assert.strictEqual(input.getValue(), "son");
+		input.handleInput("\x1f"); // Cannot undo the prefill
+		assert.strictEqual(input.getValue(), "son");
+	});
+
 	it("does not undo past a value loaded with setValue", () => {
 		const input = new Input();
 		input.setValue("Alpha");
@@ -132,10 +150,11 @@ describe("Input component", () => {
 				"ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ０１２３４５６７８９ａｂｃｄｅｆｇｈｉｊｋｌｍ",
 			];
 			const cursorPositions = [
-				{ label: "start", move: (_input: Input) => {} },
+				{ label: "start", move: (input: Input) => input.handleInput("\x01") },
 				{
 					label: "middle",
 					move: (input: Input) => {
+						input.handleInput("\x01");
 						for (let i = 0; i < 10; i++) input.handleInput("\x1b[C");
 					},
 				},
@@ -197,12 +216,14 @@ describe("Input component", () => {
 		});
 	});
 
-	it("keeps an emoji intact when typing after setValue moved the cursor inside it", () => {
+	it("appends after an intact emoji when setValue replaces longer text", () => {
 		const input = new Input();
-		input.handleInput("x");
+		input.setValue("hello");
+		input.handleInput("\x01"); // Ctrl+A
+		input.handleInput("\x1b[C"); // Right arrow
 		input.setValue("🙂");
 		input.handleInput("a");
-		assert.strictEqual(input.getValue(), "a🙂");
+		assert.strictEqual(input.getValue(), "🙂a");
 	});
 
 	describe("Kill ring", () => {

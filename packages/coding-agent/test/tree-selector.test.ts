@@ -439,6 +439,27 @@ describe("TreeSelectorComponent", () => {
 	});
 
 	describe("label edits", () => {
+		test("appends typed text to an existing label", () => {
+			const tree = buildTree([userMessage("one", null, "checkpoint message"), assistantMessage("two", "one", "ok")]);
+			assertDefined(tree[0]).label = "checkpoint";
+			const changes: Array<[string, string | undefined]> = [];
+			const selector = new TreeSelectorComponent(
+				tree,
+				"one",
+				24,
+				() => {},
+				() => {},
+				(id, label) => changes.push([id, label]),
+			);
+
+			selector.handleInput("L"); // edit label
+			selector.handleInput("X");
+			selector.handleInput("\r");
+
+			expect(changes).toEqual([["one", "checkpointX"]]);
+			expect(stripVTControlCharacters(selector.render(120).join("\n"))).toContain("[checkpointX]");
+		});
+
 		test("hides an entry from the labeled-only view when its label is cleared", () => {
 			const tree = buildTree([userMessage("one", null, "checkpoint message"), assistantMessage("two", "one", "ok")]);
 			const labeled = tree[0];

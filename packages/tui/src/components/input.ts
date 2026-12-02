@@ -51,9 +51,10 @@ export class Input implements Component, Focusable {
 		return this.value;
 	}
 
-	/** Loads a new value; undo does not go back past it. */
+	/** Loads a new value with the cursor at the end; undo does not go back past it. */
 	setValue(value: string): void {
-		this.replaceValue(value);
+		this.value = value;
+		this.cursor = value.length;
 		this.undoStack.clear();
 		this.lastAction = null;
 	}
