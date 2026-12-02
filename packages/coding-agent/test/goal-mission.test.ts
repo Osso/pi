@@ -142,6 +142,7 @@ function createMissionHarness(store: SessionStore = { entries: [] }, reviewGoal 
 		sendUserMessage,
 		sendMessage,
 		setStatus,
+		notify,
 		requestResumeContinuation,
 		goal: (): Goal | undefined => {
 			const goalJson = store.sessionManager?.getSessionGoalJson() ?? store.goalJson;
@@ -173,15 +174,15 @@ function requireDefined<T>(value: T | null | undefined, message: string): T {
 	return value;
 }
 
-describe("goal extension mission", () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
+beforeEach(() => {
+	vi.useFakeTimers();
+});
 
-	afterEach(() => {
-		vi.useRealTimers();
-	});
+afterEach(() => {
+	vi.useRealTimers();
+});
 
+describe("setting a mission", () => {
 	it("copies a new mission into a never-completable goal and starts work with one prompt", async () => {
 		const reviewGoal = vi.fn<GoalSupervisorReview>(continueReview);
 		const harness = createMissionHarness({ entries: [] }, reviewGoal);
@@ -199,6 +200,54 @@ describe("goal extension mission", () => {
 		expect(prompt).not.toContain('action "complete"');
 	});
 
+	it("starts /mission improve as a continuous mission through the normal goal continuation", async () => {
+		const harness = createMissionHarness();
+
+		await harness.command("mission", "improve");
+		await vi.advanceTimersByTimeAsync(REVIEW_DELAY_MS);
+
+		const goal = requireDefined(harness.goal(), "Expected /mission improve to start a mission goal");
+		expect(goal.mission).toBe(true);
+		expect(goal.objective).toBe(
+			"Continuously improve this repository. Fix bugs, improve readability, and refactor without separate approval. Preserve intended behavior. Before adding a feature or changing intended behavior, use ask_questions to get user approval.",
+		);
+		expect(harness.setStatus).toHaveBeenCalledWith("mission", `mission: ${goal.objective}`);
+		expect(harness.sendUserMessage).toHaveBeenCalledExactlyOnceWith(...CONTINUE_GOAL);
+		expect(harness.sendMessage).not.toHaveBeenCalled();
+		const prompt = (await harness.systemPrompt())?.systemPrompt ?? "";
+		expect(prompt).toContain(goal.objective);
+		expect(prompt).toContain("It is never complete; only the user stops it.");
+
+		await harness.command("mission", "clear");
+		expect(harness.goal()).toBeUndefined();
+	});
+
+	it("rejects /mission improve arguments without starting or replacing a mission", async () => {
+		const harness = createMissionHarness();
+
+		await harness.command("mission", "improve extra");
+		expect(harness.goal()).toBeUndefined();
+		expect(harness.sendUserMessage).not.toHaveBeenCalled();
+		expect(harness.notify).toHaveBeenCalledWith(expect.stringContaining("/mission"), "error");
+
+		await harness.command("mission", "set maintain the compiler");
+		await harness.runStart();
+		const existingGoal = harness.goal();
+		harness.sendUserMessage.mockClear();
+		harness.notify.mockClear();
+
+		await harness.command("mission", "improve extra");
+		expect(harness.goal()).toEqual(existingGoal);
+		expect(harness.sendUserMessage).not.toHaveBeenCalled();
+		expect(harness.sendMessage).not.toHaveBeenCalled();
+		expect(harness.notify).toHaveBeenCalledWith(expect.stringContaining("/mission"), "error");
+
+		await harness.command("goal", "clear");
+		expect(harness.goal()).toMatchObject({ objective: "maintain the compiler", mission: true });
+	});
+});
+
+describe("mission scheduling", () => {
 	it("keeps a waiting user goal's scheduled review when the mission is paused", async () => {
 		const reviewGoal = vi.fn<GoalSupervisorReview>(async () => ({ kind: "wait", reason: "deploy is rolling out" }));
 		const harness = createMissionHarness({ entries: [] }, reviewGoal);
@@ -359,7 +408,9 @@ describe("goal extension mission", () => {
 		expect(harness.sendUserMessage).toHaveBeenCalledExactlyOnceWith(...CONTINUE_GOAL);
 		expect(harness.sendMessage).not.toHaveBeenCalled();
 	});
+});
 
+describe("mission lifecycle", () => {
 	it("rejects model completion of a mission goal and continues when the Supervisor says complete", async () => {
 		const harness = createMissionHarness({ entries: [] }, async () => ({ kind: "complete", reason: "looks done" }));
 		await harness.command("mission", "set maintain the compiler");

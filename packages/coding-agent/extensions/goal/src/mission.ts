@@ -16,6 +16,8 @@ import type { GoalWorkStarter } from "./goal-work.ts";
 
 const MISSION_ENTRY_TYPE = "mission";
 const MISSION_PAUSE_REASON = "Mission paused by user.";
+const IMPROVEMENT_OBJECTIVE =
+	"Continuously improve this repository. Fix bugs, improve readability, and refactor without separate approval. Preserve intended behavior. Before adding a feature or changing intended behavior, use ask_questions to get user approval.";
 
 export const MISSION_GOAL_COMPLETION_REJECTED = "Mission goals are continuous; only the user stops a mission.";
 
@@ -195,11 +197,12 @@ export function registerMissionCommand(
 ): void {
 	pi.registerCommand("mission", {
 		description:
-			"Set, view, pause, resume, or clear the user-owned continuous mission (/mission set <objective> | /mission | /mission pause | /mission resume | /mission clear)",
+			"Set, view, pause, resume, or clear the user-owned continuous mission (/mission set <objective> | /mission improve | /mission | /mission pause | /mission resume | /mission clear)",
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			// Only a mission goal the command replaced, paused, or cleared loses its scheduled review.
 			const before = JSON.stringify(loadOrMigrateGoal(ctx));
-			handleMissionCommand(args, ctx, pi, goalWork);
+			const missionArgs = args.trim() === "improve" ? `set ${IMPROVEMENT_OBJECTIVE}` : args;
+			handleMissionCommand(missionArgs, ctx, pi, goalWork);
 			if (JSON.stringify(loadOrMigrateGoal(ctx)) !== before) clearGoalSchedules(ctx.sessionManager.getSessionId());
 		},
 	});
