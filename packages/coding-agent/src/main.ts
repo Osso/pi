@@ -66,7 +66,7 @@ import { listExtensions } from "./cli/list-extensions.ts";
 import { listModels } from "./cli/list-models.ts";
 import { listTools } from "./cli/list-tools.ts";
 import { handleLoginCommand } from "./cli/login-command.ts";
-import { forkSessionOrExit, openSessionOrExit } from "./cli/open-session.ts";
+import { forkSessionOrExit, openSessionFromPicker, openSessionOrExit } from "./cli/open-session.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { parseResidentConsoleArgs, runResidentConsoleCommand } from "./cli/resident-console-command.ts";
 import { selectSession } from "./cli/session-picker.ts";
@@ -109,9 +109,7 @@ import {
 	selfRestartSessionStartEvent,
 	waitForSelfRestartParentExit,
 } from "./core/self-restart.ts";
-import { restoreArchivedSession } from "./core/session-archive-storage.ts";
 import {
-	assertMainSessionRuntimeAvailable,
 	claimLatestIncomingMessage,
 	getControlDbPath,
 	prepareControlDbForSelfRestart,
@@ -437,12 +435,7 @@ async function createSessionManager(
 				settingsManager,
 				controlDbPath,
 				(onProgress) => SessionManager.listArchived(sessionDir, onProgress, controlDbPath),
-				(selectedPath) => {
-					const restoredPath = controlDbPath ? restoreArchivedSession(controlDbPath, selectedPath) : selectedPath;
-					const session = SessionManager.open(restoredPath, sessionDir, undefined, controlDbPath);
-					if (controlDbPath) assertMainSessionRuntimeAvailable(controlDbPath, session.getSessionId());
-					return session;
-				},
+				(path) => openSessionFromPicker(path, sessionDir, controlDbPath),
 			);
 			if (!selectedSession) {
 				console.log(chalk.dim("No session selected"));
