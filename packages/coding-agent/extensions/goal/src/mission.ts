@@ -179,7 +179,6 @@ function handleMissionCommand(
 	const objective = rest.join(" ");
 	if (action === "set" && objective) setMission(objective, ctx, pi, goalWork);
 	else if (rest.length > 0) ctx.ui.notify("Use /mission set <objective> to set a mission", "error");
-	else if (action === "improve") setMission(IMPROVEMENT_OBJECTIVE, ctx, pi, goalWork);
 	else if (action === "") showMission(mission, ctx);
 	else if (action === "clear") {
 		if (mission) clearMission(ctx, pi);
@@ -202,7 +201,8 @@ export function registerMissionCommand(
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			// Only a mission goal the command replaced, paused, or cleared loses its scheduled review.
 			const before = JSON.stringify(loadOrMigrateGoal(ctx));
-			handleMissionCommand(args, ctx, pi, goalWork);
+			const missionArgs = args.trim() === "improve" ? `set ${IMPROVEMENT_OBJECTIVE}` : args;
+			handleMissionCommand(missionArgs, ctx, pi, goalWork);
 			if (JSON.stringify(loadOrMigrateGoal(ctx)) !== before) clearGoalSchedules(ctx.sessionManager.getSessionId());
 		},
 	});

@@ -174,15 +174,15 @@ function requireDefined<T>(value: T | null | undefined, message: string): T {
 	return value;
 }
 
-describe("goal extension mission", () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
+beforeEach(() => {
+	vi.useFakeTimers();
+});
 
-	afterEach(() => {
-		vi.useRealTimers();
-	});
+afterEach(() => {
+	vi.useRealTimers();
+});
 
+describe("setting a mission", () => {
 	it("copies a new mission into a never-completable goal and starts work with one prompt", async () => {
 		const reviewGoal = vi.fn<GoalSupervisorReview>(continueReview);
 		const harness = createMissionHarness({ entries: [] }, reviewGoal);
@@ -245,7 +245,9 @@ describe("goal extension mission", () => {
 		await harness.command("goal", "clear");
 		expect(harness.goal()).toMatchObject({ objective: "maintain the compiler", mission: true });
 	});
+});
 
+describe("mission scheduling", () => {
 	it("keeps a waiting user goal's scheduled review when the mission is paused", async () => {
 		const reviewGoal = vi.fn<GoalSupervisorReview>(async () => ({ kind: "wait", reason: "deploy is rolling out" }));
 		const harness = createMissionHarness({ entries: [] }, reviewGoal);
@@ -406,7 +408,9 @@ describe("goal extension mission", () => {
 		expect(harness.sendUserMessage).toHaveBeenCalledExactlyOnceWith(...CONTINUE_GOAL);
 		expect(harness.sendMessage).not.toHaveBeenCalled();
 	});
+});
 
+describe("mission lifecycle", () => {
 	it("rejects model completion of a mission goal and continues when the Supervisor says complete", async () => {
 		const harness = createMissionHarness({ entries: [] }, async () => ({ kind: "complete", reason: "looks done" }));
 		await harness.command("mission", "set maintain the compiler");
