@@ -264,7 +264,8 @@ export function parseArgs(args: string[]): Args {
 			if (i + 1 === args.length) {
 				result.diagnostics.push({ type: "error", message: `${arg} requires a path` });
 			} else {
-				(result[resourcePathField] ??= []).push(consumeNext());
+				result[resourcePathField] ??= [];
+				result[resourcePathField].push(consumeNext());
 			}
 		} else if (arg === "--no-extensions" || arg === "-ne") {
 			result.noExtensions = true;
