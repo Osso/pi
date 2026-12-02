@@ -600,6 +600,10 @@ cat README.md | pi -p "Summarize this text"
 
 Available built-in tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`
 
+If the initial bounded `read` reaches the exact end of a text file, its truncation metadata counts the complete last line even if the file has no final newline.
+
+When `path` names a single file, the `grep` tool matches directory-qualified exclusions against the file path relative to the working directory. For example, `glob: "!src/*.ts"` excludes `path: "src/main.ts"`.
+
 ### Resource Options
 
 | Option | Description |

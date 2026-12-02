@@ -36,6 +36,7 @@ function getFlagValue(args: string[], flag: string): string | undefined {
 
 async function rpcStream(instanceId: string): Promise<void> {
 	const socket = createConnection(getSocketPath());
+	socket.setEncoding("utf8");
 	let stdinBuffer = "";
 	process.stdin.setEncoding("utf8");
 
@@ -47,8 +48,8 @@ async function rpcStream(instanceId: string): Promise<void> {
 		socket.once("error", reject);
 	});
 
-	socket.on("data", (chunk: Buffer | string) => {
-		process.stdout.write(chunk.toString());
+	socket.on("data", (chunk: string) => {
+		process.stdout.write(chunk);
 	});
 	console.error(`connected to rpc stream ${instanceId}; send JSONL RpcCommand or extension_ui_response on stdin`);
 	socket.on("error", (error) => {

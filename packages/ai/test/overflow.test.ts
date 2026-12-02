@@ -73,6 +73,14 @@ describe("isContextOverflow", () => {
 		expect(isContextOverflow(createErrorMessage(errorMessage))).toBe(false);
 	});
 
+	it.each([
+		["decoded body exceeds 50331648 bytes", true],
+		["invalid model", false],
+	] as const)("classifies OpenCode Go HTTP 400: %s", (detail, expected) => {
+		const error = `400: {"message":"Upstream request failed: [invalid_request_error] ${detail}"}`;
+		expect(isContextOverflow(createErrorMessage(error, "opencode-go"), 1_000_000)).toBe(expected);
+	});
+
 	// Upstream #9482: a bodyless HTTP 400 is only known to mean overflow for Cerebras.
 	it("only treats bodyless 400 errors as overflow for Cerebras", () => {
 		const errorMessage = "400 status code (no body)";

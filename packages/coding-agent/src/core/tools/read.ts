@@ -604,10 +604,11 @@ function createReadToolDefinitionInternal(
 								const { buffer, fileSize, rangeLimited } = readResult;
 								const textContent = buffer.toString("utf-8");
 								const allLines = textContent.split("\n");
-								const rangeHasMoreLines = buffer.length !== fileSize || allLines[allLines.length - 1] !== "";
-								// A bounded head read usually stops mid-line; never present that fragment as a whole line.
+								const rangeHasMoreLines = buffer.length !== fileSize;
 								const firstLineCut = rangeLimited && allLines.length === 1;
-								if (rangeLimited && allLines.length > 1) allLines.pop();
+								// Drop a partial final line or the empty entry after a final newline.
+								const discardLastLine = rangeHasMoreLines || allLines.at(-1) === "";
+								if (rangeLimited && allLines.length > 1 && discardLastLine) allLines.pop();
 								// A final newline ends the last line; it does not start another one.
 								const endsWithNewline =
 									!rangeLimited && allLines.length > 1 && allLines[allLines.length - 1] === "";

@@ -114,7 +114,7 @@
 - Fixed `Markdown` rendering lines wider than the render width when its horizontal padding fills a narrow viewport.
 - Fixed wrapped Markdown table links leaking color into borders and neighboring cells, including tables inside blockquotes ([#8335](https://github.com/earendil-works/pi/issues/8335)).
 - Fixed padded text exceeding narrow terminal widths ([#8252](https://github.com/earendil-works/pi/issues/8252)).
-- Fixed `Input.setValue()` keeping a cursor offset inside an emoji of the new value, so the next typed character split the emoji into invalid UTF-16; the cursor now moves back to a grapheme boundary.
+- Fixed `Input.setValue()` to place the cursor at the end of prefilled single-line text, so typing appends to the value instead of inserting text at the old cursor position. The undo boundary is unchanged.
 - Fixed path completion listing quoted directories (names with spaces) after files.
 - Fixed `@` file autocomplete returning no results for queries containing regex metacharacters such as `[` or `(` ([#10972](https://github.com/earendil-works/pi/issues/10972))
 - Fixed keybinding conflict detection missing the same key written with a different modifier order (`shift+ctrl+x`) or alias (`return`, `esc`); added `canonicalKeyId`.
@@ -138,6 +138,7 @@
 - Fixed reverse history search Backspace deleting only part of an emoji or combining-character grapheme.
 - Fixed vertical editor movement using string offsets instead of terminal-cell columns across wide or combining characters; a column inside a wide grapheme selects its start.
 - Fixed `hideOverlay()` removing the newest overlay instead of the visually topmost one after `focus()` raised an older overlay, which left the focused overlay open and closed the one behind it.
+- Fixed first-line text after ordered and unordered list markers in Markdown blockquotes losing the quote color. The markers retain their own color.
 
 ## [0.80.3] - 2026-06-30
 

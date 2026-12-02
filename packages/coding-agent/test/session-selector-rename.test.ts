@@ -135,7 +135,7 @@ describe("session selector rename", () => {
 		expect(selector.getSessionList().getSelectedSessionPath()).toBe(namedSession.path);
 	});
 
-	it("enters rename mode on Ctrl+R and submits with Enter", async () => {
+	it("appends to the existing name in rename mode and submits with Enter", async () => {
 		const sessions = [makeSession({ id: "a", name: "Old" })];
 		const renameSession = vi.fn(async () => {});
 
@@ -165,6 +165,6 @@ describe("session selector rename", () => {
 		await flushPromises();
 
 		expect(renameSession).toHaveBeenCalledTimes(1);
-		expect(renameSession).toHaveBeenCalledWith(assertDefined(sessions[0]).path, "XOld");
+		expect(renameSession).toHaveBeenCalledWith(assertDefined(sessions[0]).path, "OldX");
 	});
 });

@@ -1548,6 +1548,10 @@
 - Fixed disabled reasoning for Gemini 3.7 Flash to use LOW instead of the unsupported MINIMAL thinking level on Google AI Studio and Google Vertex.
 - Fixed Escape interrupting an active model turn while the built-in tree selector is open; Escape now closes the selector, while configured non-cancel interrupt bindings still interrupt.
 - Fixed slow `pi server` archived-session lists by reading the main-session index and skipping active session summaries.
+- Fixed `pi --resume` replacing an indexed session with a blank session when its transcript is missing. The picker stays open and preserves the original session metadata.
+- Fixed `grep` ignoring directory-qualified exclusions for explicit file paths, such as `!src/*.ts` when searching `src/main.ts`.
+- Fixed `read` omitting the last line from truncation metadata when its bounded read reaches the end of a file without a final newline.
+- Fixed archived session switches discarding the selected working directory, and forks and in-place JSONL imports losing the explicit control DB path.
 
 ### Removed
 

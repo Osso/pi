@@ -22,7 +22,7 @@ describe("issue #7209 model selector filter selects the top row", () => {
 		while (harnesses.length > 0) harnesses.pop()?.cleanup();
 	});
 
-	async function createSelector(scopedIds: string[]): Promise<ModelSelectorComponent> {
+	async function createSelector(scopedIds: string[], initialSearchInput?: string): Promise<ModelSelectorComponent> {
 		const harness = await createHarness({
 			models: [
 				{ id: "alpha-1", name: "Alpha One", reasoning: true },
@@ -37,16 +37,17 @@ describe("issue #7209 model selector filter selects the top row", () => {
 			if (!found) throw new Error(`Missing faux model ${id}`);
 			return found;
 		};
-		const selector = new ModelSelectorComponent(
-			{ requestRender: () => {} } as unknown as TUI,
-			model("alpha-1"),
-			harness.session.modelRegistry,
-			scopedIds.map((id) => ({ model: model(id) })),
-			() => {},
-			() => {},
-		);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		return selector;
+		return new Promise<ModelSelectorComponent>((resolve) => {
+			const selector = new ModelSelectorComponent(
+				{ requestRender: () => resolve(selector) } as unknown as TUI,
+				model("alpha-1"),
+				harness.session.modelRegistry,
+				scopedIds.map((id) => ({ model: model(id) })),
+				() => {},
+				() => {},
+				initialSearchInput,
+			);
+		});
 	}
 
 	it("moves the selection to the first match in the all tab", async () => {
@@ -60,6 +61,16 @@ describe("issue #7209 model selector filter selects the top row", () => {
 
 		expect(selectedModelId(selector)).toBe("alpha-1");
 		expect(stripAnsi(selector.render(120).join("\n"))).not.toContain("beta-1");
+	});
+
+	it("appends typed text to the initial search query and updates the match", async () => {
+		const selector = await createSelector([], "alpha-");
+		expect(selector.getSearchInput().getValue()).toBe("alpha-");
+
+		selector.handleInput("2");
+
+		expect(selector.getSearchInput().getValue()).toBe("alpha-2");
+		expect(selectedModelId(selector)).toBe("alpha-2");
 	});
 
 	it("keeps the highlighted match when a cursor key leaves the query unchanged", async () => {

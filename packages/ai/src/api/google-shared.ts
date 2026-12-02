@@ -84,8 +84,8 @@ export function retainThoughtSignature(existing: string | undefined, incoming: s
 	return existing;
 }
 
-// Thought signatures must be base64 for Google APIs (TYPE_BYTES).
-const base64SignaturePattern = /^[A-Za-z0-9+/]+={0,2}$/;
+// Google TYPE_BYTES fields accept both standard and URL-safe base64 alphabets.
+const base64SignaturePattern = /^[A-Za-z0-9+/_-]+={0,2}$/;
 
 // Sentinel value that tells the Gemini API to skip thought signature validation.
 // Used for unsigned function call parts (e.g. replayed from providers without thought signatures).
@@ -99,7 +99,7 @@ function isGeminiThinkingModel(modelId: string): boolean {
 }
 
 function isValidThoughtSignature(signature: string | undefined): boolean {
-	if (!signature) return false;
+	if (!signature || signature === SKIP_THOUGHT_SIGNATURE) return false;
 	if (signature.length % 4 !== 0) return false;
 	return base64SignaturePattern.test(signature);
 }

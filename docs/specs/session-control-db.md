@@ -12,6 +12,8 @@ in [docs/wiki/systems/multi-agent.md](../wiki/systems/multi-agent.md) and
   `<PI_CODING_AGENT_STATE_DIR>/control.sqlite`.
 - [x] Explicit directory arguments remain available and resolve to `<directory>/control.sqlite`
   for isolated internal and test databases.
+- [x] When a fork or in-place JSONL import reopens a transcript, use the running session manager's
+  explicit control DB path instead of the default path.
 - [x] Do not automatically fall back to or migrate a legacy control database from the agent config
   directory. Deployment moves the live database to the state-root path while all runtimes are stopped.
 - [x] Open the control database with multi-consumer SQLite settings (WAL journal
@@ -333,6 +335,7 @@ in [docs/wiki/systems/multi-agent.md](../wiki/systems/multi-agent.md) and
 - `packages/coding-agent/test/startup-session-name.test.ts`
 - `packages/coding-agent/test/suite/regressions/3686-session-name-event.test.ts`
 - `packages/coding-agent/test/suite/regressions/session-active-slice-restart.test.ts`
+- `packages/coding-agent/test/suite/regressions/reopen-session-control-db.test.ts` — verifies the replacement runtime opens a fork or an in-place import with the session's explicit control DB path.
 - `packages/coding-agent/test/supervisor-request-repository.test.ts` — pending/claimed cancellation, claim exclusion, and late-completion fencing.
 - `packages/coding-agent/test/control-command.test.ts`
 - `packages/coding-agent/test/custom-editor-history.test.ts`
