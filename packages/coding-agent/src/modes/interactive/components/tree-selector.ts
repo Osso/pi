@@ -51,6 +51,7 @@ interface HorizontalViewportRow {
 	isSelected: boolean;
 }
 
+const queryGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const TREE_GUTTER_WIDTH = 2;
 const MIN_VISIBLE_ANCHOR_CONTENT_WIDTH = 4;
 const MAX_VISIBLE_ANCHOR_CONTENT_WIDTH = 20;
@@ -1059,8 +1060,9 @@ class TreeList implements Component {
 			this.foldedNodes.clear();
 			this.applyFilter();
 		} else if (kb.matches(keyData, "tui.editor.deleteCharBackward")) {
-			if (this.searchQuery.length > 0) {
-				this.searchQuery = this.searchQuery.slice(0, -1);
+			const last = queryGraphemes.segment(this.searchQuery).containing(this.searchQuery.length - 1);
+			if (last) {
+				this.searchQuery = this.searchQuery.slice(0, last.index);
 				this.foldedNodes.clear();
 				this.applyFilter();
 			}
@@ -1081,11 +1083,7 @@ class TreeList implements Component {
 		}
 	}
 
-	/**
-	 * Whether a node can be folded. A node is foldable if it has visible children
-	 * and is either a root (no visible parent) or a segment start (visible parent
-	 * has multiple visible children).
-	 */
+	/** A foldable node has visible children and is a root or the start of a branch. */
 	private isFoldable(entryId: string): boolean {
 		const children = this.visibleChildrenMap.get(entryId);
 		if (!children || children.length === 0) return false;
