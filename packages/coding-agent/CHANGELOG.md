@@ -1553,6 +1553,7 @@
 - Fixed `read` omitting the last line from truncation metadata when its bounded read reaches the end of a file without a final newline.
 - Fixed archived session switches discarding the selected working directory, and forks and in-place JSONL imports losing the explicit control DB path.
 - Updated `cross-spawn` to address Windows security advisory GHSA-ghv9-86vm-4v8m.
+- Fixed session summaries reporting a known session as external while a server worker reopens it before the first `get_state` reply.
 
 ### Removed
 

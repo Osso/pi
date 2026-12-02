@@ -788,7 +788,11 @@ describe("pi server process", () => {
 					first.daemon.once("exit", () => resolve());
 					first.daemon.kill("SIGTERM");
 				});
-				restarted = await startDaemon(agent, null);
+				// List while the restored worker is loading, before its first get_state reply.
+				restarted = await startDaemon(agent, null, { env: { PI_TEST_RPC_WORKER_STARTUP_DELAY_MS: "2000" } });
+				expect(await list(restarted.client)).toContainEqual(
+					expect.objectContaining({ sessionId: interrupted.sessionId, owner: "server", attachment: "rpc" }),
+				);
 				const resumed = await agent.waitForLlmRequest(
 					(item) => item !== cut && item.userMessages.includes("Keep working across the restart."),
 				);

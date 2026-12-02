@@ -254,6 +254,7 @@ async function registerStartedWorker(
 	workers: Map<string, Worker>,
 	resumeSessionId?: string,
 ): Promise<string> {
+	if (resumeSessionId) worker.sessionId = resumeSessionId;
 	const reservation = resumeSessionId ?? `starting:${worker.runtimeInstanceId}`;
 	workers.set(reservation, worker);
 	try {
