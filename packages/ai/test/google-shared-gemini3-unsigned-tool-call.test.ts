@@ -136,6 +136,24 @@ describe("google-shared convertMessages — Gemini 3 unsigned tool calls", () =>
 		expect(functionCallParts[1]?.thoughtSignature).toBe(SKIP_THOUGHT_SIGNATURE);
 	});
 
+	it.each([makeGemini3Model("google-generative-ai", "google"), makeGemini3Model("google-vertex", "google-vertex")])(
+		"replays URL-safe signatures unchanged on $api",
+		(model) => {
+			const signature = "-_8A";
+			const contents = convertMessages(model, makeContext(model, signature));
+			const call = contents.find((turn) => turn.role === "model")?.parts?.find((part) => part.functionCall);
+			expect(call?.thoughtSignature).toBe(signature);
+		},
+	);
+
+	it("does not replay the Gen AI placeholder as a Vertex signature", () => {
+		const model = makeGemini3Model("google-vertex", "google-vertex");
+		const contents = convertMessages(model, makeContext(model, SKIP_THOUGHT_SIGNATURE));
+		const call = contents.find((turn) => turn.role === "model")?.parts?.find((part) => part.functionCall);
+		expect(call?.functionCall?.id).toBe("call_1");
+		expect(call?.thoughtSignature).toBeUndefined();
+	});
+
 	it("does not add a thoughtSignature for non-thinking models", () => {
 		const model: Model<"google-generative-ai"> = {
 			id: "gemini-2.0-flash",
