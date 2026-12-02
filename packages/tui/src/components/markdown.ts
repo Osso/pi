@@ -5,6 +5,7 @@ import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, getGraphemeSegmenter, visibleWidth } from "../utils.ts";
 import { wrapTextWithAnsi } from "../wrap-ansi.ts";
 import { renderCachedTokens, type TokenRenderCache } from "./markdown-token-cache.ts";
+import { renderPaddedLines } from "./padded-lines.ts";
 import { padTableCell } from "./table-cell.ts";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
@@ -203,9 +204,6 @@ export class Markdown implements Component {
 			return this.cachedLines;
 		}
 
-		const paddingX = Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2))); // shrink to fit narrow widths
-		const contentWidth = Math.max(1, width - paddingX * 2);
-
 		// Don't render anything if there's no actual text
 		if (!this.text || this.text.trim() === "") {
 			const result: string[] = [];
@@ -224,15 +222,17 @@ export class Markdown implements Component {
 		trimPartialClosingFences(tokens);
 
 		// Render and wrap each top-level token, reusing unchanged token output.
-		const rendered = renderCachedTokens(tokens, contentWidth, this.previousTokenCaches, (token, tokenWidth, next) =>
-			this.renderToken(token, tokenWidth, next),
-		);
-		this.previousTokenCaches = rendered.caches;
-		const wrappedLines = rendered.wrappedLines;
-
-		// Add margins and background to each wrapped line
-		const leftMargin = " ".repeat(paddingX);
-		const rightMargin = " ".repeat(paddingX);
+		const {
+			lines: wrappedLines,
+			leftMargin,
+			rightMargin,
+		} = renderPaddedLines(width, this.paddingX, (columns) => {
+			const rendered = renderCachedTokens(tokens, columns, this.previousTokenCaches, (token, tokenWidth, next) =>
+				this.renderToken(token, tokenWidth, next),
+			);
+			this.previousTokenCaches = rendered.caches;
+			return rendered.wrappedLines;
+		});
 		const bgFn = this.defaultTextStyle?.bgColor;
 		const contentLines: string[] = [];
 

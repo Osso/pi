@@ -106,14 +106,14 @@
 - Fixed the editor's backward character jump (Ctrl+Alt+]) staying on the current character when the cursor is at column 0 and that character matches.
 - Fixed Backspace in the editor's character jump mode (Ctrl+]) being taken as the jump target: it now cancels the jump and deletes a character. Jump mode and the Ctrl+R history search reject DEL and C1 control characters, like `Input`.
 - Fixed four `Markdown` rendering errors: a table with an empty column could exceed the width so its right borders wrapped onto their own lines; a list item that starts with a nested list (`- - child`) lost its own bullet; with `preserveOrderedListMarkers`, an empty ordered item (`8)`) was renumbered; and a streamed closing fence of an indented code block showed as an extra code line until the fence was complete
-- Fixed `wrapTextWithAnsi` returning a line wider than the width when a single grapheme (a CJK character or emoji) is wider than the whole width. `Text` with padding in a 3-column terminal crashed pi with a line-width error. Such a grapheme is now left out, like strict slicing does
+- Fixed `wrapTextWithAnsi` returning a line wider than the width when a single grapheme (a CJK character or emoji) is wider than the whole width. A two-cell grapheme is still omitted when the wrap width is one cell.
 - Fixed the editor keeping DEL and C1 control characters from pasted text. The editor wrote them to the terminal, where a single-byte CSI (`\x9b`) runs as a control sequence and under `remote-agent-rs` can end the session.
 - Fixed `matchesKey` matching a Kitty digit key by its base-layout key on remapped layouts, so `alt+2` reported on the physical `1` key also matched `alt+1`; digits are now authoritative like letters and symbols, as `parseKey` already did.
 - Fixed rxvt Shift-modified keys such as `ESC [ 2 $` (Shift+Insert) swallowing the next typed character when both arrived in one stdin chunk.
 - Fixed stdin splitting Linux console double-bracket keys such as `ESC [ [ 5 ~` (Page Up) into `ESC [ [`, `5`, and `~`.
 - Fixed `Markdown` rendering lines wider than the render width when its horizontal padding fills a narrow viewport.
 - Fixed wrapped Markdown table links leaking color into borders and neighboring cells, including tables inside blockquotes ([#8335](https://github.com/earendil-works/pi/issues/8335)).
-- Fixed padded text exceeding narrow terminal widths ([#8252](https://github.com/earendil-works/pi/issues/8252)).
+- Fixed padded text exceeding narrow terminal widths ([#8252](https://github.com/earendil-works/pi/issues/8252)). Padded `Text` and `Markdown` can give up one cell of right margin when a visible two-cell character fits the viewport but not the one-cell content area.
 - Fixed `Input.setValue()` to place the cursor at the end of prefilled single-line text, so typing appends to the value instead of inserting text at the old cursor position. The undo boundary is unchanged.
 - Fixed path completion listing quoted directories (names with spaces) after files.
 - Fixed `@` file autocomplete returning no results for queries containing regex metacharacters such as `[` or `(` ([#10972](https://github.com/earendil-works/pi/issues/10972))

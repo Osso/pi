@@ -1,6 +1,7 @@
 import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, visibleWidth } from "../utils.ts";
 import { wrapTextWithAnsi } from "../wrap-ansi.ts";
+import { renderPaddedLines } from "./padded-lines.ts";
 
 /**
  * Text component - displays multi-line text with word wrapping
@@ -73,16 +74,11 @@ export class Text implements Component {
 		// Replace tabs with 3 spaces
 		const normalizedText = this.text.replace(/\t/g, "   ");
 
-		// Reduce margins when necessary so content and padding fit within the available width.
-		const paddingX = Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2)));
-		const contentWidth = Math.max(1, width - paddingX * 2);
-
-		// Wrap text (this preserves ANSI codes but does NOT pad)
-		const wrappedLines = wrapTextWithAnsi(normalizedText, contentWidth);
-
-		// Add margins and background to each line
-		const leftMargin = " ".repeat(paddingX);
-		const rightMargin = " ".repeat(paddingX);
+		const {
+			lines: wrappedLines,
+			leftMargin,
+			rightMargin,
+		} = renderPaddedLines(width, this.paddingX, (columns) => wrapTextWithAnsi(normalizedText, columns));
 		const contentLines: string[] = [];
 
 		for (const line of wrappedLines) {
