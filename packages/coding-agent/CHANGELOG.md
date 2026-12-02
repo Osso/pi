@@ -329,6 +329,7 @@
 
 ### Fixed
 
+- Retaining skill metadata no longer keeps the full `SKILL.md` body in memory.
 - Restoring a compacted session uses its known control DB working directory without searching older history. Sessions without that metadata still restore the correct working directory. The session picker no longer opens twice.
 - `pi server` gives an open extension dialog to a client that attaches after the worker sent it. The `attach_session` snapshot has `pending_dialogs`: the `extension_ui_request` frames of the worker's open `select`, `confirm`, `input` and `editor` dialogs, oldest first, with their `secret` flag. Before, the server sent a dialog only to the clients attached at that moment, so an `ask_secret` prompt sent while pi-desktop showed another session, or before a reconnect, never appeared and its tool call stayed pending. A dialog leaves the list when the worker dismisses it, when a client answers it, or when the worker exits. Answers are not stored.
 - `/reload` re-reads `models.json` and applies it to the session's current model, then clamps the thinking level to the new metadata. Before, the running session kept the model object it started with, so a `thinkingLevelMap` or `compat` change applied only after `/model` re-selection or a restart. A proxy Claude session at thinking `off` kept sending `thinking: { type: "disabled" }` after its entry gained `forceAdaptiveThinking` and `off: null`; it now moves to `low` and sends adaptive thinking with display `summarized`.

@@ -252,6 +252,11 @@ function loadSkillsFromDirInternal(
 	return { skills, diagnostics };
 }
 
+// YAML scalar strings can share storage with the entire SKILL.md. Copy their UTF-16 code units.
+function copySkillField(value: string): string {
+	return Buffer.from(value, "utf16le").toString("utf16le");
+}
+
 function loadSkillFromFile(
 	filePath: string,
 	source: string,
@@ -298,8 +303,8 @@ function loadSkillFromFile(
 
 		return {
 			skill: {
-				name,
-				description,
+				name: copySkillField(name),
+				description: copySkillField(description),
 				filePath,
 				baseDir: skillDir,
 				sourceInfo: createSkillSourceInfo(filePath, skillDir, source),
