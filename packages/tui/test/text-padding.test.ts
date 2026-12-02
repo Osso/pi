@@ -60,12 +60,12 @@ describe("Text and Markdown padding", () => {
 
 	it("keeps wide glyph styling at width three", () => {
 		const styled = defaultMarkdownTheme.bold("界");
-		assert.deepStrictEqual(new Text(styled, 1, 0).render(3), [" " + styled]);
+		assert.deepStrictEqual(new Text(styled, 1, 0).render(3), [` ${styled}`]);
 	});
 
 	it("keeps Markdown wide glyph styling at width three", () => {
 		const styled = defaultMarkdownTheme.bold("界");
-		assert.deepStrictEqual(new Markdown("**界**", 1, 0, defaultMarkdownTheme).render(3), [" " + styled]);
+		assert.deepStrictEqual(new Markdown("**界**", 1, 0, defaultMarkdownTheme).render(3), [` ${styled}`]);
 	});
 
 	it("keeps Markdown lines within the render width when padding fills the viewport", () => {
