@@ -1551,6 +1551,7 @@
 - Fixed `grep` ignoring directory-qualified exclusions for explicit file paths, such as `!src/*.ts` when searching `src/main.ts`.
 - Fixed `read` omitting the last line from truncation metadata when its bounded read reaches the end of a file without a final newline.
 - Fixed archived session switches discarding the selected working directory, and forks and in-place JSONL imports losing the explicit control DB path.
+- Updated `cross-spawn` to address Windows security advisory GHSA-ghv9-86vm-4v8m.
 
 ### Removed
 

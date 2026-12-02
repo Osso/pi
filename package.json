@@ -72,6 +72,9 @@
 	},
 	"version": "0.0.3",
 	"overrides": {
+		"execa": {
+			"cross-spawn": "6.0.10"
+		},
 		"rimraf": "6.1.2",
 		"gaxios": {
 			"rimraf": "6.1.2"
