@@ -8,6 +8,7 @@ import type { RpcCommand, RpcExtensionUIResponse } from "@earendil-works/pi-codi
 import { getSocketPath } from "./config.ts";
 import { sendIpcRequest } from "./ipc/client.ts";
 import { encodeMessage, parseRpcClientMessage } from "./ipc/protocol.ts";
+import { readRpcLines } from "./rpc-lines.ts";
 import { serve } from "./serve.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -37,8 +38,6 @@ function getFlagValue(args: string[], flag: string): string | undefined {
 async function rpcStream(instanceId: string): Promise<void> {
 	const socket = createConnection(getSocketPath());
 	socket.setEncoding("utf8");
-	let stdinBuffer = "";
-	process.stdin.setEncoding("utf8");
 
 	await new Promise<void>((resolve, reject) => {
 		socket.once("connect", () => {
@@ -59,27 +58,15 @@ async function rpcStream(instanceId: string): Promise<void> {
 	socket.on("end", () => {
 		process.exit(0);
 	});
-	process.stdin.on("data", (chunk: string) => {
-		stdinBuffer += chunk;
-		while (true) {
-			const newlineIndex = stdinBuffer.indexOf("\n");
-			if (newlineIndex === -1) {
-				return;
-			}
-			const line = stdinBuffer.slice(0, newlineIndex).trim();
-			stdinBuffer = stdinBuffer.slice(newlineIndex + 1);
-			if (!line) {
-				continue;
-			}
-			let parsed: RpcCommand | RpcExtensionUIResponse;
-			try {
-				parsed = parseRpcClientMessage(line);
-			} catch (error) {
-				console.error(error instanceof Error ? error.message : String(error));
-				continue;
-			}
-			socket.write(encodeMessage(parsed));
+	readRpcLines(process.stdin, (line) => {
+		let parsed: RpcCommand | RpcExtensionUIResponse;
+		try {
+			parsed = parseRpcClientMessage(line);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return;
 		}
+		socket.write(encodeMessage(parsed));
 	});
 }
 

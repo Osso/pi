@@ -10,6 +10,7 @@ import type {
 	RpcResponse,
 } from "@earendil-works/pi-coding-agent";
 import { isBunBinary } from "./config.ts";
+import { readRpcLines } from "./rpc-lines.ts";
 
 interface PendingRequest {
 	resolve(response: RpcResponse): void;
@@ -27,7 +28,6 @@ export class RpcProcessInstance {
 
 	private exited = false;
 	private nextRequestId = 0;
-	private stdoutBuffer = "";
 	private stderrBuffer = "";
 	private readonly pendingRequests = new Map<string, PendingRequest>();
 	private readonly eventListeners = new Set<(event: AgentSessionEvent) => void>();
@@ -44,6 +44,7 @@ export class RpcProcessInstance {
 		if (!this.process.stdin || !this.process.stdout) {
 			throw new Error("Failed to create RPC process stdio");
 		}
+		readRpcLines(this.process.stdout, (line) => this.handleLine(line));
 		this.attachListeners();
 	}
 
@@ -61,40 +62,27 @@ export class RpcProcessInstance {
 	}
 
 	private attachListeners(): void {
-		this.process.stdout?.setEncoding("utf8");
-		this.process.stdout?.on("data", (chunk: string) => {
-			this.stdoutBuffer += chunk;
-			while (true) {
-				const newlineIndex = this.stdoutBuffer.indexOf("\n");
-				if (newlineIndex === -1) {
-					break;
-				}
-				const line = this.stdoutBuffer.slice(0, newlineIndex).trim();
-				this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1);
-				if (!line) {
-					continue;
-				}
-				this.handleLine(line);
-			}
-		});
-
 		this.process.stderr?.setEncoding("utf8");
 		this.process.stderr?.on("data", (chunk: string) => {
 			this.stderrBuffer += chunk;
 		});
 
-		this.process.once("error", (error) => {
+		const finish = (error: Error) => {
 			this.exited = true;
-			const wrapped = new Error(`RPC process error: ${error.message}. Stderr: ${this.stderrBuffer}`);
-			this.rejectAllPending(wrapped);
-			this.notifyExit(wrapped);
-		});
-
-		this.process.once("exit", (code, signal) => {
-			this.exited = true;
-			const error = new Error(`RPC process exited (code=${code} signal=${signal}). Stderr: ${this.stderrBuffer}`);
 			this.rejectAllPending(error);
 			this.notifyExit(error);
+		};
+		// A process can exit before its buffered stdout is delivered. Close follows stdio.
+		const onClose = (code: number | null, signal: NodeJS.Signals | null) => {
+			finish(new Error(`RPC process exited (code=${code} signal=${signal}). Stderr: ${this.stderrBuffer}`));
+		};
+		this.process.once("close", onClose);
+		this.process.once("exit", () => {
+			this.exited = true;
+		});
+		this.process.once("error", (error) => {
+			this.process.off("close", onClose);
+			finish(new Error(`RPC process error: ${error.message}. Stderr: ${this.stderrBuffer}`));
 		});
 	}
 
