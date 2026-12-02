@@ -182,6 +182,7 @@
 - Fixed Google AI Studio and Vertex streams merging the distinct text parts of one response chunk, which moved a part's thought signature onto earlier text during replay.
 - Fixed the WebSocket error `failed: Failed to connect` (a connection that never opened) not being retried; the turn stopped until the user continued it.
 - Fixed overflow detection to recognize OpenCode Go's HTTP 400 `decoded body exceeds ... bytes` error as request-size overflow.
+- Fixed retry classification to recognize the gateway error `upstream SSE stream failed` as transient for existing retry handling.
 
 ### Added
 

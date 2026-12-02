@@ -242,6 +242,7 @@ describe("provider retry classification", () => {
 		"upstream_error: Upstream request failed",
 		"upstream_stream_read_error: Upstream response stream was interrupted",
 		"Upstream HTTP/2 stream failed",
+		"upstream_error: upstream SSE stream failed",
 		"stream disconnected before completion: stream closed before response.completed",
 		"Claude Code's stream from Anthropic was cut short after the reply had begun",
 		"The service is temporarily unavailable. Please retry later.",
