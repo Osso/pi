@@ -415,7 +415,8 @@ describe("active slice session loading", () => {
 			timeout: 5_000,
 		});
 
-		expect(result.status, result.error?.message ?? (result.stderr || result.signal)).toBe(0);
+		if (result.error) throw result.error;
+		expect(result.status, result.stderr || result.signal?.toString()).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual(["kept-1", "compaction-1", "after-1"]);
 	});
 
