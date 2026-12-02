@@ -29,6 +29,7 @@ Review the staged changes (`git diff --cached`). Focus on:
 ```
 
 - The filename becomes the command name. `review.md` becomes `/review`.
+- Filenames must not contain spaces. During discovery, Pi warns with the file path and skips such templates. Directory names may contain spaces.
 - `description` is optional. If missing, the first non-empty line is used.
 - `argument-hint` is optional. When set, the hint is displayed before the description in the autocomplete dropdown.
 

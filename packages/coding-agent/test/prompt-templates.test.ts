@@ -660,6 +660,35 @@ Analyze GitHub issue(s): $ARGUMENTS`,
 });
 
 describe("loadPromptTemplates - diagnostics", () => {
+	test.each(["directory", "explicit files"])("skips filenames with spaces from %s", (discovery) => {
+		const testDir = mkdtempSync(join(tmpdir(), "pi-test-prompts-names-"));
+		const parent = "parent with spaces";
+		const validPath = join(parent, "good-name.md");
+		const invalidPath = join(parent, "two words.md");
+		try {
+			mkdirSync(join(testDir, parent));
+			writeFileSync(join(testDir, validPath), "Valid prompt content.");
+			writeFileSync(join(testDir, invalidPath), "Invalid prompt name.");
+
+			const { templates, diagnostics } = loadPromptTemplates({
+				cwd: testDir,
+				agentDir: getAgentDir(),
+				promptPaths: discovery === "directory" ? [parent] : [validPath, invalidPath],
+				includeDefaults: false,
+			});
+
+			expect(templates.map((template) => template.name)).toEqual(["good-name"]);
+			expect(diagnostics).toEqual([
+				expect.objectContaining({
+					type: "warning",
+					path: join(testDir, invalidPath),
+				}),
+			]);
+		} finally {
+			rmSync(testDir, { recursive: true, force: true });
+		}
+	});
+
 	// Regression test for #9354.
 	test("reports invalid YAML frontmatter and keeps valid siblings", () => {
 		const testDir = mkdtempSync(join(tmpdir(), "pi-test-prompts-invalid-"));

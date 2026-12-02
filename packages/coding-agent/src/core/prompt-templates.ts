@@ -126,6 +126,16 @@ function loadTemplateFromFile(
 	sourceInfo: SourceInfo,
 ): { template: PromptTemplate | null; diagnostics: ResourceDiagnostic[] } {
 	const diagnostics: ResourceDiagnostic[] = [];
+	const name = basename(filePath, ".md");
+	if (name.includes(" ")) {
+		diagnostics.push({
+			type: "warning",
+			message: "Prompt template filenames must not contain spaces.",
+			path: filePath,
+		});
+		return { template: null, diagnostics };
+	}
+
 	let rawContent: string;
 	try {
 		rawContent = readFileSync(filePath, "utf-8");
@@ -144,8 +154,6 @@ function loadTemplateFromFile(
 		diagnostics.push({ type: "warning", message, path: filePath });
 		return { template: null, diagnostics };
 	}
-
-	const name = basename(filePath).replace(/\.md$/, "");
 
 	// Get description from frontmatter or first non-empty line
 	let description = typeof frontmatter.description === "string" ? frontmatter.description : "";
