@@ -10,5 +10,6 @@
 - Keep RPC stream commands that arrive while the stream is still opening instead of treating them as a new IPC request and closing the connection.
 - Decode IPC requests, RPC stream commands and responses as UTF-8 streams so a multibyte character split across socket chunks is no longer replaced with U+FFFD.
 - Deliver an RPC stream `extension_ui_response` immediately instead of queueing it behind the command that waits for it, which deadlocked commands such as `new_session` when an extension asked for confirmation.
+- Fixed `orchestrator rpc-stream` corrupting multibyte UTF-8 characters in stdout when their bytes arrived in separate socket chunks.
 
 ## [0.80.3] - 2026-06-30
