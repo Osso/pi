@@ -1548,6 +1548,7 @@
 - Fixed Escape interrupting an active model turn while the built-in tree selector is open; Escape now closes the selector, while configured non-cancel interrupt bindings still interrupt.
 - Fixed slow `pi server` archived-session lists by reading the main-session index and skipping active session summaries.
 - Fixed `pi --resume` replacing an indexed session with a blank session when its transcript is missing. The picker stays open and preserves the original session metadata.
+- Fixed `grep` ignoring directory-qualified exclusions for explicit file paths, such as `!src/*.ts` when searching `src/main.ts`.
 
 ### Removed
 
