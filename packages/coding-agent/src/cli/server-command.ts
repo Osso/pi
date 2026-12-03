@@ -117,6 +117,7 @@ export type RevisionCounters = { sessions: number; questions: number };
 
 export type ServerState = {
 	workers: Map<string, Worker>;
+	workerExecutables: ReadonlyMap<string, string>;
 	serverInstanceId: string;
 	revisions: RevisionCounters;
 	publishUpdates: () => void;
@@ -299,6 +300,7 @@ async function handleStartSession({
 	frame,
 	client,
 	workers,
+	workerExecutables,
 	allowRemoteExecution,
 	respond,
 	fail,
@@ -311,7 +313,7 @@ async function handleStartSession({
 	const request = validateSessionStart(frame, workers, fail);
 	if (!request) return;
 	const name = typeof frame.name === "string" ? frame.name : undefined;
-	const worker = startWorker(request.cwd, { resumePath: request.resumePath, name, subagentOf: request.subagentOf });
+	const worker = startWorker({ ...request, name }, workerExecutables);
 	worker.toolSession = toolSession;
 	if (toolSession) worker.remoteToolGrantHash = grantHash;
 	const sessionId = await registerStartedWorker(worker, workers, request.resumeSessionId);
@@ -322,7 +324,7 @@ async function handleStartSession({
  * Reopen the sessions this server's workers owned when it stopped. A resumed
  * worker continues an interrupted run on its own (`continueRestoredSession`).
  */
-export async function restoreOwnedSessions(workers: Map<string, Worker>): Promise<void> {
+export async function restoreOwnedSessions({ workers, workerExecutables }: ServerState): Promise<void> {
 	for (const { sessionId, cwd } of readOwnedSessions()) {
 		// A client may have reopened it while an earlier one was restoring.
 		if (workers.has(sessionId)) continue;
@@ -330,7 +332,11 @@ export async function restoreOwnedSessions(workers: Map<string, Worker>): Promis
 			const saved = sessionSummaryForId(workers, sessionId);
 			if (!saved?.sessionPath) throw new Error("it is not in the session directory");
 			if (saved.status !== "ended") throw new Error("it has a live writer");
-			await registerStartedWorker(startWorker(cwd, { resumePath: saved.sessionPath }), workers, sessionId);
+			const worker = startWorker(
+				{ cwd, resumeSessionId: sessionId, resumePath: saved.sessionPath },
+				workerExecutables,
+			);
+			await registerStartedWorker(worker, workers, sessionId);
 		} catch (error) {
 			if (!workers.has(sessionId)) forgetOwnedSession(sessionId);
 			console.error(`pi server: not reopening session ${sessionId}: ${errorMessage(error)}`);

@@ -20,6 +20,18 @@ ssh agent-server pi server --stdio
 
 `--stdio` forwards JSONL frames to the resident socket. It does not start the daemon or own workers. Install `systemd/pi-server.service` as a user unit to run the daemon under systemd. Enable linger separately only on hosts where the user requires service operation after logout.
 
+## Worker executables
+
+To run one saved session with a different RPC worker, add its exact session ID and the absolute path to the worker binary to the server user's global `~/.config/pi/agent/settings.json`:
+
+```json
+{ "server": { "workerExecutables": { "pilot-session-id": "/opt/pi-rust/bin/pi" } } }
+```
+
+The server reads this map at startup. It uses the mapped binary when a client resumes that session or when the server restores it after a restart. It passes the usual RPC arguments directly, for example `--mode rpc --session <saved transcript path>`, without a shell, runtime flags, or a TypeScript entry point. New sessions and unmapped IDs use the normal worker. Project settings and client requests cannot select an executable.
+
+An invalid map or relative path prevents server startup. The server does not check the file until it launches the worker. If launch fails or the worker reports a different session ID, the server does not retry with the normal worker.
+
 ## Protocol v1
 
 Each request and response is one JSON object per line. Every client request has a connection-scoped `id`. Responses use `{ "type":"response", "id", "command", "success", "data" }`; failures contain `{ "code", "message" }`. Send `hello` with version `1` before commands.

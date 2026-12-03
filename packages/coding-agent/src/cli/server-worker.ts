@@ -255,15 +255,21 @@ export function parseWorkerLine(worker: Worker, line: string): void {
  * sub-agent with that parent reference (see `remoteParentRef`).
  */
 export function startWorker(
-	cwd: string,
-	options: { resumePath?: string; name?: string; subagentOf?: string } = {},
+	options: { cwd: string; resumeSessionId?: string; resumePath?: string; name?: string; subagentOf?: string },
+	workerExecutables: ReadonlyMap<string, string>,
 ): Worker {
-	const { resumePath, name, subagentOf } = options;
-	const args = [...workerLaunchPrefix(), "--mode", "rpc"];
+	const { cwd, resumeSessionId, resumePath, name, subagentOf } = options;
+	const executable = resumeSessionId === undefined ? undefined : workerExecutables.get(resumeSessionId);
+	const args = executable === undefined ? workerLaunchPrefix() : [];
+	args.push("--mode", "rpc");
 	if (resumePath) args.push("--session", resumePath);
 	if (name) args.push("--name", name);
 	if (subagentOf) args.push("--subagent-of", subagentOf);
-	const child = spawn(process.execPath, args, { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+	const child = spawn(executable ?? process.execPath, args, {
+		cwd,
+		env: process.env,
+		stdio: ["pipe", "pipe", "pipe"],
+	});
 	const worker: Worker = {
 		child,
 		sessionId: "",

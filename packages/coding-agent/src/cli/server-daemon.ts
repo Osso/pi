@@ -3,6 +3,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { getAgentDir } from "../config.ts";
+import { parseWorkerExecutables } from "../core/server-settings.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 import {
 	type Client,
@@ -277,7 +278,8 @@ export async function runStdioConnector(path: string): Promise<void> {
 export async function runServer(): Promise<void> {
 	const path = socketPath();
 	const settings = SettingsManager.create(process.cwd(), getAgentDir(), { projectTrusted: false });
-	const serverSettings = settings.getMergedSettings().server;
+	const serverSettings = settings.getGlobalSettings().server;
+	const workerExecutables = parseWorkerExecutables(serverSettings?.workerExecutables);
 	const hubName = serverSettings?.hub;
 	const hub = hubName === serverHostId() ? new ServerHub() : undefined;
 	mkdirSync(dirname(path), { recursive: true, mode: SERVER_DIR_MODE });
@@ -288,6 +290,7 @@ export async function runServer(): Promise<void> {
 	const revisions: RevisionCounters = { sessions: 0, questions: 0 };
 	const state: ServerState = {
 		workers,
+		workerExecutables,
 		serverInstanceId: crypto.randomUUID(),
 		revisions,
 		publishUpdates: createUpdatePublisher(workers, clients, revisions),
@@ -318,7 +321,7 @@ export async function runServer(): Promise<void> {
 	}
 	const updateTimer = setInterval(state.publishUpdates, 500);
 	hub?.startLoadSampling();
-	restoreOwnedSessions(workers).catch((error) =>
+	restoreOwnedSessions(state).catch((error) =>
 		console.error(`pi server: reopening owned sessions failed: ${errorMessage(error)}`),
 	);
 	const stopHubLink =
