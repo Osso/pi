@@ -156,7 +156,13 @@ function drainAndSettleForegroundBashRunner(
 	forwardOutput: () => void,
 	timeout?: number,
 ): BashRunnerResult | undefined {
-	const completion = readForegroundBashCompletion(runner.foregroundCompletionPath);
+	const path = runner.foregroundCompletionPath;
+	let completion = readForegroundBashCompletion(path);
+	if (!completion) {
+		if (isProcessIdentityAlive(runner.processIdentity)) return undefined;
+		// The runner can publish its final result between the first read and the exit check.
+		completion = readForegroundBashCompletion(path);
+	}
 	if (completion) {
 		forwardOutput();
 		if (completion.timedOut) throw new Error(`timeout:${timeout}`);
@@ -165,7 +171,6 @@ function drainAndSettleForegroundBashRunner(
 		const signalNumber = completion.signal ? osConstants.signals[completion.signal] : undefined;
 		return { exitCode: completion.exitCode ?? (signalNumber ? 128 + signalNumber : 1) };
 	}
-	if (isProcessIdentityAlive(runner.processIdentity)) return undefined;
 	const runnerErrorPath = `${runner.manifestPath}.runner-error`;
 	if (existsSync(runnerErrorPath)) throw new Error(readFileSync(runnerErrorPath, "utf8").trim());
 	if (aborted) throw new Error("aborted");
