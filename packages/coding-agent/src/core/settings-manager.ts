@@ -16,6 +16,7 @@ import {
 	isSandboxProfileName,
 	type SandboxProfileName,
 } from "./permissions/presets.ts";
+import type { ServerSettings } from "./server-settings.ts";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
@@ -108,8 +109,7 @@ export type PackageSource =
 	  };
 
 export interface Settings {
-	/** `allowRemoteExecution: false`: refuse tool sessions and sub-agents that other machines start through the hub. */
-	server?: { hub?: string; hubCommand?: string[]; allowRemoteExecution?: boolean };
+	server?: ServerSettings;
 	/** Interactive Supervisor session; `host` when remote; `tasksUrl`: llm-tasks server whose due tasks it delivers. */
 	supervisor?: { sessionId?: string; host?: string; tasksUrl?: string };
 	lastChangelogVersion?: string;

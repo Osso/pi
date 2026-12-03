@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { getAgentDir } from "../config.ts";
 import type { ExtensionUIQuestion } from "../core/extensions/types.ts";
 import { isResidentSession } from "../core/resident-session.ts";
@@ -15,7 +14,7 @@ import { SettingsManager } from "../core/settings-manager.ts";
 import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
 import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
 import type { ServerSessionSummary, Worker } from "./server-command.ts";
-import { workerLaunchPrefix } from "./server-launch.ts";
+import { spawnRpcWorker, workerLaunchPrefix } from "./server-launch.ts";
 import { forgetOwnedSession } from "./server-restore.ts";
 import { readActiveSessionAgents } from "./server-session-agents.ts";
 
@@ -255,15 +254,17 @@ export function parseWorkerLine(worker: Worker, line: string): void {
  * sub-agent with that parent reference (see `remoteParentRef`).
  */
 export function startWorker(
-	cwd: string,
-	options: { resumePath?: string; name?: string; subagentOf?: string } = {},
+	options: { cwd: string; resumeSessionId?: string; resumePath?: string; name?: string; subagentOf?: string },
+	workerExecutables: ReadonlyMap<string, string>,
 ): Worker {
-	const { resumePath, name, subagentOf } = options;
-	const args = [...workerLaunchPrefix(), "--mode", "rpc"];
+	const { cwd, resumeSessionId, resumePath, name, subagentOf } = options;
+	const executable = resumeSessionId === undefined ? undefined : workerExecutables.get(resumeSessionId);
+	const args = executable === undefined ? workerLaunchPrefix() : [];
+	args.push("--mode", "rpc");
 	if (resumePath) args.push("--session", resumePath);
 	if (name) args.push("--name", name);
 	if (subagentOf) args.push("--subagent-of", subagentOf);
-	const child = spawn(process.execPath, args, { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+	const child = spawnRpcWorker(executable, args, cwd);
 	const worker: Worker = {
 		child,
 		sessionId: "",
