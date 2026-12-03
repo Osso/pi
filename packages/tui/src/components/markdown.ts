@@ -4,17 +4,12 @@ import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
 import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, getGraphemeSegmenter, visibleWidth } from "../utils.ts";
 import { wrapTextWithAnsi } from "../wrap-ansi.ts";
+import { stripHtmlComments } from "./markdown-html-comments.ts";
 import { renderCachedTokens, type TokenRenderCache } from "./markdown-token-cache.ts";
 import { renderPaddedLines } from "./padded-lines.ts";
 import { padTableCell } from "./table-cell.ts";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
-// An unclosed comment runs to the end of an HTML block, as in CommonMark, so streamed comments stay hidden.
-const HTML_COMMENT_REGEX = /<!--[\s\S]*?(?:-->|$)/g;
-
-function stripHtmlComments(html: string): string {
-	return html.replace(HTML_COMMENT_REGEX, "");
-}
 
 function containsWideGrapheme(text: string): boolean {
 	return Array.from(getGraphemeSegmenter().segment(text)).some(({ segment }) => visibleWidth(segment) === 2);

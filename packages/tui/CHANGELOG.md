@@ -144,6 +144,7 @@
 - Fixed autocomplete showing an extra space before the description separator and clipping description text when a folded YAML `argument-hint` ends with a newline.
 - Fixed bracketed paste in single-line `Input` to drop U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR, like other newlines.
 - Fixed ordinary file path completion inside parentheses or other wrappers to replace the rest of the path after the cursor without duplicating it.
+- Fixed the `Markdown` renderer treating comment-like text inside quoted HTML tag attributes as comments and dropping visible text.
 
 ## [0.80.3] - 2026-06-30
 
