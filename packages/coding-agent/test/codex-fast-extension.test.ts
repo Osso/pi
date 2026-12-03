@@ -80,8 +80,9 @@ function createHarness(options: FastHarnessOptions = {}) {
 	const setEditorText = vi.fn();
 	const footerData = new FooterDataProvider("/tmp/pi-codex-fast-footer-test");
 	onTestFinished(() => footerData.dispose());
-	const setStatus: ExtensionCommandContext["ui"]["setStatus"] = (key, status) =>
-		footerData.setExtensionStatus(key, status);
+	const setStatus = vi.fn<ExtensionCommandContext["ui"]["setStatus"]>((key, status) =>
+		footerData.setExtensionStatus(key, status),
+	);
 	const ctx = {
 		model: {
 			api: provider.startsWith("openai-codex") ? "openai-codex-responses" : "anthropic-messages",
@@ -116,6 +117,7 @@ function createHarness(options: FastHarnessOptions = {}) {
 		sessionStart,
 		sessionTree,
 		setEditorText,
+		setStatus,
 	};
 }
 
@@ -124,19 +126,29 @@ describe("Codex fast mode extension", () => {
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("fast");
 	});
 
-	it("toggles priority mode and footer status for the current runtime", async () => {
-		const { command, commandName, ctx, footerData, notify, setEditorText } = createHarness();
+	it.each([
+		{ mode: "off", tier: undefined, status: undefined },
+		{ mode: "on", tier: "priority", status: "fast" },
+		{ mode: "ultra", tier: "ultrafast", status: "fast ultra" },
+	] as const)("reports $mode without changing fast mode", async ({ mode, tier, status }) => {
+		const main = createHarness({ defaultCodexFastMode: tier });
+		const event = { payload: { model: "test-model" }, type: "before_provider_request" } as BeforeProviderRequestEvent;
+		await assertDefined(main.sessionStart)({ reason: "startup", type: "session_start" }, main.ctx);
+		main.setStatus.mockClear();
 
-		expect(commandName).toBe("fast");
-
-		await command.handler("", ctx);
-		expect(notify).toHaveBeenLastCalledWith("Fast mode: on", "info");
-		expect(footerData.getExtensionStatuses().get("codex-fast")).toBe("fast");
-
-		await command.handler("", ctx);
-		expect(notify).toHaveBeenLastCalledWith("Fast mode: off", "info");
-		expect(footerData.getExtensionStatuses().get("codex-fast")).toBeUndefined();
-		expect(setEditorText).toHaveBeenCalledTimes(2);
+		expect(main.commandName).toBe("fast");
+		for (const args of ["", " \t "]) {
+			await main.command.handler(args, main.ctx);
+			expect(main.notify).toHaveBeenLastCalledWith(`Fast mode: ${mode}`, "info");
+			expect(main.authority.serviceTier).toBe(tier);
+			expect(main.footerData.getExtensionStatuses().get("codex-fast")).toBe(status);
+			expect(main.beforeProviderRequest(event, main.ctx)).toEqual(
+				tier === undefined ? undefined : { model: "test-model", service_tier: tier },
+			);
+		}
+		expect(main.appendEntry).not.toHaveBeenCalled();
+		expect(main.setStatus).not.toHaveBeenCalled();
+		expect(main.setEditorText.mock.calls).toEqual([[""], [""]]);
 	});
 
 	it("supports and persists explicit on and off arguments", async () => {
@@ -313,6 +325,22 @@ describe("Codex fast mode extension", () => {
 			model: "test-model",
 			service_tier: "priority",
 		});
+	});
+
+	it("lets a child query shared authority even on an unsupported provider", async () => {
+		const main = createHarness();
+		const child = createHarness({ authority: main.authority, child: true, provider: "anthropic" });
+		await main.command.handler("ultra", main.ctx);
+		await child.command.handler("", child.ctx);
+		expect(child.notify).toHaveBeenLastCalledWith("Fast mode: ultra", "info");
+		expect(main.authority.serviceTier).toBe("ultrafast");
+		await main.command.handler("off", main.ctx);
+		await child.command.handler(" \t ", child.ctx);
+		expect(child.notify).toHaveBeenLastCalledWith("Fast mode: off", "info");
+		expect(main.authority.serviceTier).toBeUndefined();
+		expect(child.appendEntry).not.toHaveBeenCalled();
+		expect(child.setStatus).not.toHaveBeenCalled();
+		expect(child.setEditorText.mock.calls).toEqual([[""], [""]]);
 	});
 
 	it("allows a main runtime with historical subagent provenance to change fast mode", async () => {

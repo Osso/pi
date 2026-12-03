@@ -26,12 +26,7 @@ function supportsFastMode(model: Model<string> | null | undefined): boolean {
 	return model.api === "openai-responses" && !BUILT_IN_PROVIDERS.has(model.provider);
 }
 
-function requestedFastMode(
-	args: string,
-	currentTier: FastServiceTier | undefined,
-): FastServiceTier | false | undefined {
-	const requested = args.trim().toLowerCase();
-	if (!requested) return currentTier === undefined ? PRIORITY_SERVICE_TIER : false;
+function requestedFastMode(requested: string): FastServiceTier | false | undefined {
 	if (requested === "on") return PRIORITY_SERVICE_TIER;
 	if (requested === "ultra") return ULTRAFAST_SERVICE_TIER;
 	if (requested === "off") return false;
@@ -103,12 +98,18 @@ async function handleFastCommand(
 	pi: ExtensionAPI,
 	authority: FastModeAuthority,
 ): Promise<void> {
+	const action = args.trim().toLowerCase();
+	if (!action) {
+		ctx.ui.notify(`Fast mode: ${fastModeLabel(authority.serviceTier)}`, "info");
+		clearEditor(ctx);
+		return;
+	}
 	if (isChildRuntime(ctx)) {
 		ctx.ui.notify("Fast mode is controlled by the main thread", "warning");
 		clearEditor(ctx);
 		return;
 	}
-	const requested = requestedFastMode(args, authority.serviceTier);
+	const requested = requestedFastMode(action);
 	if (requested === undefined) {
 		ctx.ui.notify("Usage: /fast [on|off|ultra]", "warning");
 		clearEditor(ctx);
@@ -130,7 +131,7 @@ async function handleFastCommand(
 export default function codexFastExtension(pi: ExtensionAPI, options?: CodexFastOptions): void {
 	const authority = options?.authority ?? { serviceTier: undefined };
 	pi.registerCommand("fast", {
-		description: "Toggle Codex priority or ultrafast processing from the main thread",
+		description: "Show Codex fast mode, or set it from the main thread (on|off|ultra)",
 		handler: (args, ctx) => handleFastCommand(args, ctx, pi, authority),
 	});
 	// /tree selects another branch, whose saved /fast choice must apply like it does at startup.

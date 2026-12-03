@@ -9,10 +9,10 @@ Codex fast mode provides a main-thread-owned runtime `/fast` authority that sele
 ### Command behavior
 
 - [x] Register `/fast` as a first-party extension command rather than a core built-in command.
-- [x] Let bare `/fast` enable `priority` when disabled and disable fast mode when enabled; `/fast on` selects `priority`, `/fast ultra` selects `ultrafast`, and `/fast off` disables it.
+- [x] Let bare `/fast` (including whitespace-only arguments) report `Fast mode: off`, `Fast mode: on`, or `Fast mode: ultra` from the shared authority, without changing it, session history, footer status, or provider requests. Consume the command from the editor. `/fast on` selects `priority`, `/fast ultra` selects `ultrafast`, and `/fast off` disables it.
 - [x] Reject enabling fast mode unless the current provider is `openai-codex`, `openai-codex-gc`, or `openai-codex-team`, or a custom (non-built-in) provider whose current model uses the `openai-responses` API, such as a CLIProxyAPI relay that forwards `service_tier` to Codex.
 - [x] Allow only the current main/orchestrator runtime to mutate the shared authority; spawned and attached
-  child `/fast` commands warn and leave it unchanged. Explicit runtime child identity is authoritative;
+  child `/fast` queries are read-only and explicit changes warn and leave it unchanged. Explicit runtime child identity is authoritative;
   historical `is_subagent` transcript provenance alone does not classify a runtime opened as main.
 - [x] Show `fast` or `fast ultra` in footer status for the selected tier while enabled on a supported provider, hide it after switching away, and restore it after switching back without changing the selected tier.
 - [x] In a switched-child view, evaluate shared fast-mode authority against the displayed child's provider, not the main model: show the selected tier for a supported Codex child even with an Opus main; hide it for unsupported or unknown selected models without using the main model as a substitute. Returning to main restores main-model status. Viewing a child must not change `/fast` control or request semantics.
