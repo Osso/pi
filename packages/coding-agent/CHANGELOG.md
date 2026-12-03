@@ -1558,6 +1558,7 @@
 - Backspace in `/tree` search now removes one whole visible character, including combining accents and emoji.
 - Fixed `--theme`, `--skill`, `--prompt-template`, and `--extension`/`-e` to report a missing path at the end of the argument list. Valid supplied paths are handled as before.
 - Fixed prompt-template discovery to warn with the file path and skip templates whose filenames contain spaces. Directory names may still contain spaces.
+- Fixed built-in CLI options that require a value, such as `--provider`, to report a missing value at the end of the argument list instead of falling through to extension flag handling. Existing rules for values starting with `-`, optional values, and `--` are unchanged.
 
 ### Removed
 

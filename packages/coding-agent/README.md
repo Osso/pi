@@ -528,6 +528,8 @@ Read the [blog post](https://mariozechner.at/posts/2025-11-30-pi-coding-agent/) 
 pi [options] [@files...] [messages...]
 ```
 
+A built-in option that requires a value reports an error if it is the last argument. See [argument parsing](docs/usage.md#argument-parsing) for details.
+
 ### Package Commands
 
 ```bash

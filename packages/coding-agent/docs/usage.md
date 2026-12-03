@@ -179,6 +179,12 @@ If you use pi for open source work and want to publish sessions for model, promp
 pi [options] [@files...] [messages...]
 ```
 
+### Argument Parsing
+
+If a built-in option that requires a value is the last argument (for example, `pi --provider`), Pi reports a missing value instead of treating it as an extension flag. Options that already accept values starting with `-`, such as `--system-prompt`, still accept them; `--mode` does not.
+
+Optional values, such as the search for `--list-models`, are unchanged. When Pi reads `--` as the end of options, it treats subsequent arguments as messages or `@` files.
+
 ### Package Commands
 
 ```bash

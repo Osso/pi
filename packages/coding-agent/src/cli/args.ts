@@ -89,6 +89,62 @@ const RESOURCE_PATH_FLAGS = new Map<string, "extensions" | "skills" | "promptTem
 	["--theme", "themes"],
 ]);
 
+const REQUIRED_VALUE_FIELDS = new Map([
+	["--provider", "provider"],
+	["--model", "model"],
+	["--api-key", "apiKey"],
+	["--system-prompt", "systemPrompt"],
+	["--append-system-prompt", "appendSystemPrompt"],
+	["--subagent-of", "subagentOf"],
+	["--session", "session"],
+	["--session-id", "sessionId"],
+	["--fork", "fork"],
+	["--session-dir", "sessionDir"],
+	["--models", "models"],
+	["--tools", "tools"],
+	["-t", "tools"],
+	["--exclude-tools", "excludeTools"],
+	["-xt", "excludeTools"],
+	["--thinking", "thinking"],
+	["--export", "export"],
+] satisfies [string, keyof Args][]);
+
+function parseRequiredValueOption(arg: string, value: string | undefined, result: Args): boolean {
+	const field = REQUIRED_VALUE_FIELDS.get(arg);
+	if (field === undefined) return false;
+	if (value === undefined) {
+		result.diagnostics.push({ type: "error", message: `${arg} requires a value` });
+		return true;
+	}
+	switch (field) {
+		case "appendSystemPrompt":
+			result.appendSystemPrompt ??= [];
+			result.appendSystemPrompt.push(value);
+			break;
+		case "models":
+		case "tools":
+		case "excludeTools":
+			result[field] = value
+				.split(",")
+				.map((item) => item.trim())
+				.filter((item) => item.length > 0);
+			break;
+		case "thinking":
+			if (isValidThinkingLevel(value)) {
+				result.thinking = value;
+			} else {
+				result.diagnostics.push({
+					type: "warning",
+					message: `Invalid thinking level "${value}". Valid values: ${VALID_THINKING_LEVELS.join(", ")}`,
+				});
+			}
+			break;
+		default:
+			result[field] = value;
+	}
+	return true;
+}
+
 export function parseArgs(args: string[]): Args {
 	const result: Args = {
 		messages: [],
@@ -104,6 +160,10 @@ export function parseArgs(args: string[]): Args {
 			if (value === undefined) throw new Error("Argument missing after validated option");
 			return value;
 		};
+		if (parseRequiredValueOption(arg, args[i + 1], result)) {
+			i++;
+			continue;
+		}
 		const resourcePathField = RESOURCE_PATH_FLAGS.get(arg);
 		const ephemeralSessionFlag = EPHEMERAL_SESSION_FLAGS.get(arg);
 		const isCommandPosition = result.print !== true && result.messages.length === 0 && result.fileArgs.length === 0;
@@ -138,60 +198,24 @@ export function parseArgs(args: string[]): Args {
 			result.continue = true;
 		} else if (arg === "--resume" || arg === "-r") {
 			result.resume = true;
-		} else if (arg === "--provider" && i + 1 < args.length) {
-			result.provider = consumeNext();
-		} else if (arg === "--model" && i + 1 < args.length) {
-			result.model = consumeNext();
-		} else if (arg === "--api-key" && i + 1 < args.length) {
-			result.apiKey = consumeNext();
-		} else if (arg === "--system-prompt" && i + 1 < args.length) {
-			result.systemPrompt = consumeNext();
-		} else if (arg === "--append-system-prompt" && i + 1 < args.length) {
-			result.appendSystemPrompt = result.appendSystemPrompt ?? [];
-			result.appendSystemPrompt.push(consumeNext());
 		} else if (arg === "--name" || arg === "-n") {
 			if (i + 1 < args.length) {
 				result.name = consumeNext();
 			} else {
 				result.diagnostics.push({ type: "error", message: "--name requires a value" });
 			}
-		} else if (arg === "--subagent-of" && i + 1 < args.length) {
-			result.subagentOf = consumeNext();
 		} else if (ephemeralSessionFlag !== undefined) {
 			result[ephemeralSessionFlag] = true;
-		} else if (arg === "--session" && i + 1 < args.length) {
-			result.session = consumeNext();
-		} else if (arg === "--session-id" && i + 1 < args.length) {
-			result.sessionId = consumeNext();
-		} else if (arg === "--fork" && i + 1 < args.length) {
-			result.fork = consumeNext();
-		} else if (arg === "--session-dir" && i + 1 < args.length) {
-			result.sessionDir = consumeNext();
 		} else if (arg === "--worktree" || arg === "-w") {
 			if (i + 1 < args.length) {
 				result.worktree = consumeNext();
 			} else {
 				result.diagnostics.push({ type: "error", message: "--worktree requires a value" });
 			}
-		} else if (arg === "--models" && i + 1 < args.length) {
-			result.models = consumeNext()
-				.split(",")
-				.map((s) => s.trim())
-				.filter((pattern) => pattern.length > 0);
 		} else if (arg === "--no-tools" || arg === "-nt") {
 			result.noTools = true;
 		} else if (arg === "--no-builtin-tools" || arg === "-nbt") {
 			result.noBuiltinTools = true;
-		} else if ((arg === "--tools" || arg === "-t") && i + 1 < args.length) {
-			result.tools = consumeNext()
-				.split(",")
-				.map((s) => s.trim())
-				.filter((name) => name.length > 0);
-		} else if ((arg === "--exclude-tools" || arg === "-xt") && i + 1 < args.length) {
-			result.excludeTools = consumeNext()
-				.split(",")
-				.map((s) => s.trim())
-				.filter((name) => name.length > 0);
 		} else if (arg === "--permission-prompt-tool") {
 			if (i + 1 < args.length) {
 				result.permissionPromptTool = consumeNext();
@@ -222,16 +246,6 @@ export function parseArgs(args: string[]): Args {
 			}
 		} else if (arg === "--dangerously-bypass-approvals") {
 			result.approvalPreset = "auto-approve";
-		} else if (arg === "--thinking" && i + 1 < args.length) {
-			const level = consumeNext();
-			if (isValidThinkingLevel(level)) {
-				result.thinking = level;
-			} else {
-				result.diagnostics.push({
-					type: "warning",
-					message: `Invalid thinking level "${level}". Valid values: ${VALID_THINKING_LEVELS.join(", ")}`,
-				});
-			}
 		} else if (arg === "--print" || arg === "-p") {
 			result.print = true;
 			const next = args[i + 1];
@@ -258,8 +272,6 @@ export function parseArgs(args: string[]): Args {
 			} else {
 				result.diagnostics.push({ type: "error", message: "--export-columns requires a positive integer" });
 			}
-		} else if (arg === "--export" && i + 1 < args.length) {
-			result.export = consumeNext();
 		} else if (resourcePathField !== undefined) {
 			if (i + 1 === args.length) {
 				result.diagnostics.push({ type: "error", message: `${arg} requires a path` });
