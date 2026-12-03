@@ -18,6 +18,22 @@ export interface PromptTemplate {
 	filePath: string; // Absolute path to the template file
 }
 
+function readDoubleQuotedBackslashes(
+	argsString: string,
+	start: number,
+): { value: string; end: number; closesQuote: boolean } {
+	let end = start + 1;
+	while (argsString[end] === "\\") end++;
+	if (argsString[end] !== '"') {
+		return { value: argsString.slice(start, end), end: end - 1, closesQuote: false };
+	}
+
+	const count = end - start;
+	const escapesQuote = count % 2 === 1;
+	const backslashes = "\\".repeat(Math.floor(count / 2));
+	return { value: backslashes + (escapesQuote ? '"' : ""), end, closesQuote: !escapesQuote };
+}
+
 /**
  * Parse command arguments respecting quoted strings (bash-style)
  * Returns array of arguments
@@ -34,8 +50,13 @@ export function parseCommandArgs(argsString: string): string[] {
 	for (let i = 0; i < argsString.length; i++) {
 		const char = argsString[i];
 		if (inQuote) {
-			if (char === "\\" && argsString[i + 1] === inQuote) {
-				// A backslash before the open quote's character keeps it as text: "say \"hi\"" gives say "hi"
+			if (inQuote === '"' && char === "\\") {
+				const run = readDoubleQuotedBackslashes(argsString, i);
+				current += run.value;
+				i = run.end;
+				if (run.closesQuote) inQuote = null;
+			} else if (char === "\\" && argsString[i + 1] === inQuote) {
+				// A backslash before the enclosing single quote keeps it as text.
 				current += inQuote;
 				i++;
 			} else if (char === inQuote) {

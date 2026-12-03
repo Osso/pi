@@ -437,6 +437,18 @@ describe("parseCommandArgs", () => {
 		expect(parseCommandArgs("\"it's\" 'a\\\"b'")).toEqual(["it's", 'a\\"b']);
 		// Outside quotes a backslash is literal
 		expect(parseCommandArgs('say \\"hi')).toEqual(["say", '\\"hi']);
+		expect(parseCommandArgs(String.raw`"a\\b\\'c" 'a\\' b'`)).toEqual(["a\\\\b\\\\'c", "a\\' b"]);
+	});
+
+	test.each([
+		[0, '"a" tail', ["a", "tail"]],
+		[1, String.raw`"a\" b" tail`, ['a" b', "tail"]],
+		[2, String.raw`"a\\" tail`, ["a\\", "tail"]],
+		[3, String.raw`"a\\\" b" tail`, ['a\\" b', "tail"]],
+		[4, String.raw`"a\\\\" tail`, ["a\\\\", "tail"]],
+		[5, String.raw`"a\\\\\" b" tail`, ['a\\\\" b', "tail"]],
+	])("should parse %i backslashes before a double quote", (_count, input, expected) => {
+		expect(parseCommandArgs(input)).toEqual(expected);
 	});
 
 	test("should keep apostrophes inside words", () => {
@@ -457,6 +469,7 @@ describe("parseCommandArgs", () => {
 		expect(parseCommandArgs('say "hello world')).toEqual(["say", '"hello', "world"]);
 		expect(parseCommandArgs("a '")).toEqual(["a", "'"]);
 		expect(parseCommandArgs('"abc\\"')).toEqual(['"abc\\"']);
+		expect(parseCommandArgs(String.raw`"a\\\" b c`)).toEqual([String.raw`"a\\\"`, "b", "c"]);
 		expect(parseCommandArgs("\"it's\" 'x")).toEqual(["it's", "'x"]);
 	});
 
@@ -488,6 +501,19 @@ describe("expandPromptTemplate", () => {
 		expect(result).toBe("- arg1: label-2\n- rest: Here is some description #2.");
 	});
 
+	test("should expand slash arguments with backslash parity", () => {
+		const result = expandPromptTemplate(String.raw`/arg-test "a\\" "b\\\" c" tail`, [
+			{
+				name: "arg-test",
+				description: "test",
+				content: "$1|$2|$3",
+				sourceInfo: { path: "/tmp/arg-test.md", source: "local", scope: "temporary", origin: "top-level" },
+				filePath: "/tmp/arg-test.md",
+			},
+		]);
+		expect(result).toBe(String.raw`a\|b\" c|tail`);
+	});
+
 	test("should support template command separated from args by newline", () => {
 		const result = expandPromptTemplate("/arg-test\nlabel-2", [
 			{
@@ -502,10 +528,6 @@ describe("expandPromptTemplate", () => {
 		expect(result).toBe("arg1: label-2");
 	});
 });
-
-// ============================================================================
-// Integration
-// ============================================================================
 
 describe("parseCommandArgs + substituteArgs integration", () => {
 	test("should parse and substitute together correctly", () => {
