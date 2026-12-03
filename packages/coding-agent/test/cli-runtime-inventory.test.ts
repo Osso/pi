@@ -222,8 +222,15 @@ describe("runtime inventory CLI", () => {
 		expect(result.stdout).not.toContain("project.ts");
 	});
 
-	it("shows first-party tools by default", async () => {
-		const result = await runCli(["tools"]);
+	it("shows first-party tools by default and describes them accurately in help", async () => {
+		const [result, help] = await Promise.all([runCli(["tools"]), runCli(["--help"])]);
+		expect(help.code).toBe(0);
+		for (const tool of ["find", "grep", "ls"]) {
+			expect.soft(help.stdout).toMatch(new RegExp(`^ +${tool} +-[^\\n]+on by default`, "m"));
+		}
+		const exampleTool = help.stdout.match(/^ +\S+ --exclude-tools (\w+)$/m)?.[1];
+		expect(exampleTool).toBeDefined();
+		expect(result.stdout).toMatch(new RegExp(`^yes\\s+${exampleTool}\\s+`, "m"));
 
 		expect(result.code).toBe(0);
 		expect(result.stderr).toBe("");
