@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
+import { CombinedAutocompleteProvider } from "../src/autocomplete.ts";
 import { SelectList } from "../src/components/select-list.ts";
 import { visibleWidth } from "../src/utils.ts";
 
@@ -32,6 +33,17 @@ describe("SelectList", () => {
 
 		assert.deepEqual(list.render(80), ["→ First second", "  (1/2)"]);
 		assert.deepEqual(list.getSelectedItem(), first);
+	});
+
+	it("fits a slash command description after a hint with a trailing line break", async () => {
+		const provider = new CombinedAutocompleteProvider(
+			[{ name: "pr", argumentHint: "<PR-URL>\n", description: "Review" }],
+			process.cwd(),
+		);
+		const suggestions = await provider.getSuggestions(["/pr"], 0, 3, { signal: new AbortController().signal });
+		assert.ok(suggestions);
+		const list = new SelectList(suggestions.items, 1, testTheme);
+		assert.match(stripVTControlCharacters(list.render(53)[0]), /<PR-URL> — Review$/);
 	});
 
 	it("normalizes multiline descriptions to single line", () => {

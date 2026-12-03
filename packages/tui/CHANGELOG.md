@@ -141,6 +141,7 @@
 - Fixed first-line text after ordered and unordered list markers in Markdown blockquotes losing the quote color. The markers retain their own color.
 - Shift+Backspace and Shift+Delete now use the same configurable character deletion bindings as Backspace and Delete in both the main editor and single-line input fields.
 - Fixed `wrapTextWithAnsi()` adding an extra blank row when an active style continues into a long word after a word that ends exactly at the wrap width.
+- Fixed autocomplete showing an extra space before the description separator and clipping description text when a folded YAML `argument-hint` ends with a newline.
 
 ## [0.80.3] - 2026-06-30
 

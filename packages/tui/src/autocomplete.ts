@@ -305,7 +305,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 				const prefix = commandText.slice(1);
 				const commandItems = this.commands.map((cmd) => {
 					const name = "name" in cmd ? cmd.name : cmd.value;
-					const hint = "argumentHint" in cmd && cmd.argumentHint ? cmd.argumentHint : undefined;
+					const hint = "argumentHint" in cmd ? cmd.argumentHint?.replace(/[\r\n]+$/, "") : undefined;
 					const desc = cmd.description ?? "";
 					const fullDesc = hint ? (desc ? `${hint} — ${desc}` : hint) : desc;
 					return {
