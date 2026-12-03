@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
@@ -222,9 +222,37 @@ describe("extension inventory", () => {
 		expect(rows.map((row) => visibleWidth(row.slice(0, row.indexOf("0"))))).toEqual([commandsColumn, commandsColumn]);
 	});
 
+	it.skipIf(sep === "\\")("escapes tabs in filenames without conflating literal backslashes", () => {
+		const filenames = ["日報\t.ts", "日報\\t.ts", "notes\\backup.ts", "notes.ts"];
+		const [, , header, , ...rows] = formatExtensionInventory(filenames.map(projectExtension)).split("\n");
+		const labelColumn = header.indexOf("extension");
+		const commandsColumn = header.indexOf("commands");
+
+		expect(rows.map((row) => row.slice(labelColumn, row.indexOf("0")).trimEnd()).sort()).toEqual(
+			["日報\\t.ts", "日報\\\\t.ts", "notes\\backup.ts", "notes.ts"].sort(),
+		);
+		expect(rows.map((row) => visibleWidth(row.slice(0, row.indexOf("0"))))).toEqual(
+			filenames.map(() => commandsColumn),
+		);
+	});
+
+	it.skipIf(sep === "\\")("escapes tabs in full paths used to disambiguate duplicate labels", () => {
+		const journal = projectExtension("journal\t/lib/index.ts");
+		const review = projectExtension("journal\\t/lib/index.ts");
+		const rows = formatExtensionInventory([review, journal]).split("\n").slice(4);
+
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				expect.stringContaining("/repo/.pi/extensions/journal\\t/lib/index.ts"),
+				expect.stringContaining("/repo/.pi/extensions/journal\\\\t/lib/index.ts"),
+			]),
+		);
+		expect(rows.join("\n")).not.toContain("\t");
+	});
+
 	it("shows distinct paths for nested extensions with the same display label", () => {
-		const journal = projectExtension("journal/lib/index.ts");
-		const review = projectExtension("review/lib/index.ts");
+		const journal = projectExtension(join("journal", "tools", "lib", "index.ts"));
+		const review = projectExtension(join("review", "tools", "lib", "index.ts"));
 		const rows = formatExtensionInventory([review, journal]).split("\n").slice(4);
 
 		expect(rows).toEqual([expect.stringContaining(journal.path), expect.stringContaining(review.path)]);

@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname, sep } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Extension } from "../core/extensions/types.ts";
 
@@ -87,7 +87,12 @@ function disambiguateExtensionLabels(rows: Array<ExtensionInventoryRow & { path:
 		const key = labelKey(row);
 		labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
 	}
-	return rows.map((row) => ((labelCounts.get(labelKey(row)) ?? 0) > 1 ? { ...row, extension: row.path } : row));
+	return rows.map((row) => {
+		const label = (labelCounts.get(labelKey(row)) ?? 0) > 1 ? row.path : row.extension;
+		// Double ambiguous backslashes before escaping tabs, but retain Windows path separators.
+		const escapedBackslashes = sep === "\\" ? label : label.replace(/\\+(?=[t\t])/g, "$&$&");
+		return { ...row, extension: escapedBackslashes.replaceAll("\t", "\\t") };
+	});
 }
 
 export function formatExtensionInventory(extensions: Extension[]): string {
