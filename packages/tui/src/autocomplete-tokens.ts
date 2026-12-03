@@ -36,6 +36,26 @@ export function isTokenStart(text: string, index: number): boolean {
 	return PATH_DELIMITERS.has(text[start - 1] ?? "") || endsAtTokenStart(text.slice(0, start));
 }
 
+/** Length of the filename suffix already present after the cursor, excluding a surrounding prose wrapper. */
+export function matchingTokenSuffixLength(
+	value: string,
+	afterCursor: string,
+	prefix: string,
+	beforePrefix: string,
+): number {
+	const quoted = prefix.startsWith('"') || prefix.startsWith('@"');
+	const end = quoted ? afterCursor.indexOf('"') + 1 : afterCursor.search(tokenEndRegex);
+	const tokenRest = afterCursor.slice(0, end);
+	if (value.endsWith(tokenRest)) return tokenRest.length;
+	const closer = PATH_WRAPPERS[beforePrefix.slice(-1)];
+	if (quoted || !closer) return 0;
+	// A closer can occur inside the filename. Prefer the longest suffix that matches before a closer.
+	for (let i = Math.min(tokenRest.length - 1, value.length); i > 0; i--) {
+		if (tokenRest[i] === closer && value.endsWith(tokenRest.slice(0, i))) return i;
+	}
+	return 0;
+}
+
 // Strip opening wrappers before a path, e.g. "(~/Dev" -> "~/Dev" or "`src/ma" -> "src/ma".
 // Keep a wrapper if the token also contains its closer, e.g. "app/[slug]/pa" or "(group)/pa".
 export function stripLeadingWrappers(token: string): string {

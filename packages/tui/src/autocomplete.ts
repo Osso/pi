@@ -7,8 +7,8 @@ import {
 	endsAtTokenStart,
 	findLastDelimiter,
 	isTokenStart,
+	matchingTokenSuffixLength,
 	stripLeadingWrappers,
-	tokenEndRegex,
 } from "./autocomplete-tokens.ts";
 import { fuzzyFilter } from "./fuzzy.ts";
 
@@ -373,11 +373,8 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const currentLine = lines[cursorLine] || "";
 		const beforePrefix = currentLine.slice(0, cursorCol - prefix.length);
 		const afterCursor = currentLine.slice(cursorCol);
-		const isQuotedPrefix = prefix.startsWith('"') || prefix.startsWith('@"');
-		const tokenRest = isQuotedPrefix
-			? afterCursor.slice(0, afterCursor.indexOf('"') + 1)
-			: afterCursor.slice(0, afterCursor.search(tokenEndRegex));
-		const adjustedAfterCursor = item.value.endsWith(tokenRest) ? afterCursor.slice(tokenRest.length) : afterCursor;
+		const overlap = matchingTokenSuffixLength(item.value, afterCursor, prefix, beforePrefix);
+		const adjustedAfterCursor = afterCursor.slice(overlap);
 
 		// Check if we're completing a slash command (prefix starts with "/" but NOT a file path)
 		// Slash commands are at the start of the line and don't contain path separators after the first /
