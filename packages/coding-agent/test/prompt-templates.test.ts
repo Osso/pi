@@ -232,6 +232,15 @@ describe("substituteArgs - positional defaults", () => {
 		);
 	});
 
+	test("should default all arguments only when every argument is empty", () => {
+		const template = `\${@:-default}|\${ARGUMENTS:-default}|$@`;
+
+		expect(substituteArgs(template, [""])).toBe("default|default|");
+		expect(substituteArgs(template, ["", ""])).toBe("default|default| ");
+		expect(substituteArgs(template, [" "])).toBe(" | | ");
+		expect(substituteArgs(template, ["", "a", "", "b", ""])).toBe(" a  b | a  b | a  b ");
+	});
+
 	test("should not recursively substitute patterns in default values", () => {
 		expect(substituteArgs(`\${1:-$ARGUMENTS}`, ["a", "b"])).toBe("a");
 		expect(substituteArgs(`\${3:-$ARGUMENTS}`, ["a", "b"])).toBe("$ARGUMENTS");

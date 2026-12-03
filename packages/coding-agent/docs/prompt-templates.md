@@ -70,7 +70,7 @@ Templates support positional arguments, defaults, and simple slicing:
 - `$1`, `$2`, ... positional args
 - `$@` or `$ARGUMENTS` for all args joined
 - `${1:-default}` uses arg 1 when present/non-empty, otherwise `default`
-- `${@:-default}` or `${ARGUMENTS:-default}` uses all arguments when present/non-empty, otherwise `default`
+- `${@:-default}` or `${ARGUMENTS:-default}` uses `default` when no arguments are provided or every argument is empty. Otherwise, it joins all arguments with a space, including empty arguments. Literal spaces in an argument count as content and are preserved.
 - `${@:N}` for args from the Nth position (1-indexed)
 - `${@:N:L}` for `L` args starting at N
 

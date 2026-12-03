@@ -89,14 +89,16 @@ export function parseCommandArgs(argsString: string): string[] {
  */
 export function substituteArgs(content: string, args: string[]): string {
 	const allArgs = args.join(" ");
+	const hasArgumentContent = args.some((arg) => arg.length > 0);
 
 	return content.replace(
 		/\$\{(\d+|ARGUMENTS|@):-([^}]*)\}|\$\{@:(\d+)(?::(\d+))?\}|\$(ARGUMENTS|@|\d+)/g,
 		(_match, defaultTarget, defaultValue, sliceStart, sliceLength, simple) => {
 			if (defaultTarget) {
-				const value =
-					defaultTarget === "@" || defaultTarget === "ARGUMENTS" ? allArgs : args[parseInt(defaultTarget, 10) - 1];
-				return value ? value : defaultValue;
+				if (defaultTarget === "@" || defaultTarget === "ARGUMENTS") {
+					return hasArgumentContent ? allArgs : defaultValue;
+				}
+				return args[parseInt(defaultTarget, 10) - 1] || defaultValue;
 			}
 
 			if (sliceStart) {
