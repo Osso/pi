@@ -202,8 +202,11 @@ async function changeHeadlessWorkingDirectory(agent: HeadlessPi, targetCwd: stri
 	const settledRequest = await agent.waitForLlmRequest(
 		(candidate) => candidate.agentId === null && candidate.id !== request.id,
 	);
-	const settledMessage = `settled after ${toolCallId}`;
-	agent.respondToLlmRequest(settledRequest.id, fauxCompletedAssistantMessage(settledMessage));
+	await finishMainTurn(agent, settledRequest.id, `settled after ${toolCallId}`);
+}
+
+async function finishMainTurn(agent: HeadlessPi, requestId: string, settledMessage: string): Promise<void> {
+	agent.respondToLlmRequest(requestId, fauxCompletedAssistantMessage(settledMessage));
 	await agent.waitForSessionEntry(
 		null,
 		(entry) =>
@@ -223,7 +226,7 @@ async function changeHeadlessWorkingDirectory(agent: HeadlessPi, targetCwd: stri
 		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
-	throw new Error(`Timed out waiting for headless Pi to become idle after ${toolCallId}`);
+	throw new Error(`Timed out waiting for headless Pi to become idle after ${settledMessage}`);
 }
 
 describe("change_working_directory first-party tool", () => {
@@ -796,7 +799,9 @@ describe("change_working_directory process restart", () => {
 			mkdirSync(targetCwd);
 			writeFileSync(join(targetCwd, "restart-marker.txt"), "cwd survived process restart");
 
-			await agent.send({ type: "prompt", message: "Start a child before relocating" });
+			expect(await agent.send({ type: "prompt", message: "Start a child before relocating" })).toMatchObject({
+				success: true,
+			});
 			const spawnRequest = await agent.waitForLlmRequest((request) => request.agentId === null);
 			agent.respondToLlmRequest(
 				spawnRequest.id,
@@ -815,16 +820,11 @@ describe("change_working_directory process restart", () => {
 			const spawnFollowUp = await agent.waitForLlmRequest(
 				(request) => request.agentId === null && request.id !== spawnRequest.id,
 			);
-			agent.respondToLlmRequest(spawnFollowUp.id, fauxCompletedAssistantMessage("Child remains active"));
-			await agent.waitForSessionEntry(
-				null,
-				(entry) =>
-					entry.type === "message" &&
-					entry.message.role === "assistant" &&
-					readTextContent(entry.message.content).includes("Child remains active"),
-			);
+			await finishMainTurn(agent, spawnFollowUp.id, "Child remains active");
 
-			await agent.send({ type: "prompt", message: "Change working directory" });
+			expect(await agent.send({ type: "prompt", message: "Change working directory" })).toMatchObject({
+				success: true,
+			});
 			const changeRequest = await agent.waitForLlmRequest((request) =>
 				request.userMessages.includes("Change working directory"),
 			);
@@ -849,14 +849,7 @@ describe("change_working_directory process restart", () => {
 					request.id !== changeRequest.id &&
 					request.userMessages.includes("Change working directory"),
 			);
-			agent.respondToLlmRequest(settledRequest.id, fauxCompletedAssistantMessage("replacement runtime settled"));
-			await agent.waitForSessionEntry(
-				null,
-				(entry) =>
-					entry.type === "message" &&
-					entry.message.role === "assistant" &&
-					readTextContent(entry.message.content).includes("replacement runtime settled"),
-			);
+			await finishMainTurn(agent, settledRequest.id, "replacement runtime settled");
 
 			expect(openHeadlessSession(agent).getCwd()).toBe(targetCwd);
 			expect(agent.listAgents().find((candidate) => candidate.id === spawned.id)?.lifecycle).toBe("running");
@@ -866,7 +859,9 @@ describe("change_working_directory process restart", () => {
 			const restoredChildRequest = await agent.waitForLlmRequest((request) => request.sessionId === childSessionId);
 			expect(restoredChildRequest.userMessages).toContain("Remain live through cwd relocation and restart");
 
-			await agent.send({ type: "prompt", message: "Read restart-marker.txt" });
+			expect(await agent.send({ type: "prompt", message: "Read restart-marker.txt" })).toMatchObject({
+				success: true,
+			});
 			const readRequest = await agent.waitForLlmRequest(
 				(request) => request.agentId === null && request.userMessages.includes("Read restart-marker.txt"),
 			);
@@ -888,20 +883,15 @@ describe("change_working_directory process restart", () => {
 			const settledRead = await agent.waitForLlmRequest(
 				(request) => request.agentId === null && request.id !== readRequest.id,
 			);
-			agent.respondToLlmRequest(settledRead.id, fauxCompletedAssistantMessage("restart target read complete"));
-			await agent.waitForSessionEntry(
-				null,
-				(entry) =>
-					entry.type === "message" &&
-					entry.message.role === "assistant" &&
-					readTextContent(entry.message.content).includes("restart target read complete"),
-			);
+			await finishMainTurn(agent, settledRead.id, "restart target read complete");
 			writeFileSync(
 				join(agent.paths.tempDir, "recovery-after-restart.txt"),
 				"parent survives while child stays live",
 			);
 			rmSync(targetCwd, { recursive: true });
-			await agent.send({ type: "prompt", message: "Read recovery-after-restart.txt" });
+			expect(await agent.send({ type: "prompt", message: "Read recovery-after-restart.txt" })).toMatchObject({
+				success: true,
+			});
 			const recoveryRequest = await agent.waitForLlmRequest(
 				(request) => request.agentId === null && request.userMessages.includes("Read recovery-after-restart.txt"),
 			);
