@@ -1564,6 +1564,8 @@
 - Fixed built-in CLI options that require a value, such as `--provider`, to report a missing value at the end of the argument list instead of falling through to extension flag handling. Existing rules for values starting with `-`, optional values, and `--` are unchanged.
 - Fixed prompt template defaults (`${@:-default}` and `${ARGUMENTS:-default}`) to apply when every argument is empty. Literal spaces count as content, and mixed empty and non-empty arguments are joined unchanged.
 - Fixed CLI and SDK documentation examples to exclude the built-in `ask_questions` tool by its correct name.
+- Fixed backslash parity before double quotes in prompt-template arguments. Each pair produces a literal backslash; an odd remainder escapes the quote, and an even count closes it. Other backslashes and single-quote handling are unchanged.
+- Fixed extension inventory to display tabs in filenames as visible `\t` escapes, and a literal backslash followed by `t` as `\\t`, without changing actual extension paths.
 
 ### Removed
 

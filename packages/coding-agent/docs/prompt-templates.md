@@ -91,6 +91,8 @@ Summarize the current state in ${1:-7} bullet points.
 
 Usage: `/component Button "onClick handler" "disabled support"`
 
+Inside a double-quoted argument, consecutive backslashes immediately before a double quote are processed in pairs. Each pair produces one literal backslash. If one backslash remains, it escapes the quote; otherwise, the quote closes the double-quoted text. For example, `"a\\"` produces `a\`, while `"a\\\"b"` produces `a\"b`. Other backslashes and single-quote handling are unchanged.
+
 ## Loading Rules
 
 - Conventional user and project `prompts/` directories load direct `.md` children only.
