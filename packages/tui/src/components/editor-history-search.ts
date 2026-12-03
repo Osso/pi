@@ -1,3 +1,5 @@
+import { getGraphemeSegmenter } from "../utils.ts";
+
 /** The line of a history entry shown in the history search list: the first line matching the query. */
 export function historySearchPreviewLine(entry: string, query: string): string {
 	const displayableLines = entry.split(/\r?\n/).filter((line) => {
@@ -13,17 +15,26 @@ export function historySearchPreviewLine(entry: string, query: string): string {
 /** Show the first case-insensitive match of the query in reverse video. */
 export function highlightHistorySearchMatch(text: string, query: string): string {
 	if (query.length === 0) return text;
-	// Compare windows of the original text: lowercasing can change length (`İ` -> `i̇`), so an index into the
-	// lowercased string would not point at the match in `text`.
+	const lowerText = text.toLocaleLowerCase();
 	const lowerQuery = query.toLocaleLowerCase();
-	let matchIndex = -1;
-	for (let index = 0; index + query.length <= text.length; index++) {
-		if (text.slice(index, index + query.length).toLocaleLowerCase() === lowerQuery) {
-			matchIndex = index;
-			break;
-		}
+	const start = lowerText.indexOf(lowerQuery);
+	if (start < 0) return text;
+	const end = start + lowerQuery.length;
+	const [from, to] = lowerText.length === text.length ? [start, end] : originalMatchRange(text, start, end);
+	return `${text.slice(0, from)}\x1b[7m${text.slice(from, to)}\x1b[27m${text.slice(to)}`;
+}
+
+/** Map a match in length-changing lowercase text back to its original display characters. */
+function originalMatchRange(text: string, start: number, end: number): [number, number] {
+	let lowerOffset = 0;
+	let from = 0;
+	for (const { segment, index } of getGraphemeSegmenter().segment(text)) {
+		const lowerLength = segment.toLocaleLowerCase().length;
+		const nextOffset = lowerOffset + lowerLength;
+		const sameLength = lowerLength === segment.length;
+		if (lowerOffset <= start && start < nextOffset) from = sameLength ? index + (start - lowerOffset) : index;
+		if (end <= nextOffset) return [from, index + (sameLength ? end - lowerOffset : segment.length)];
+		lowerOffset = nextOffset;
 	}
-	if (matchIndex < 0) return text;
-	const matchEnd = matchIndex + query.length;
-	return `${text.slice(0, matchIndex)}\x1b[7m${text.slice(matchIndex, matchEnd)}\x1b[27m${text.slice(matchEnd)}`;
+	throw new RangeError("History search match exceeds the lowercase preview length");
 }

@@ -53,7 +53,7 @@
 - Markdown tables narrowed to fit the width keep two cells per column when there is room, so a column of wide (CJK) characters no longer renders blank.
 - Editor vertical movement keeps the aimed terminal-cell column after landing inside a wide grapheme, so the next Up or Down no longer drifts one column left.
 - `TruncatedText` stops at CRLF and lone CR line breaks, so a carriage return no longer lets the padding erase the first line.
-- Ctrl+R history search highlights the matched text when an earlier character such as `İ` changes length when lowercased.
+- Ctrl+R history previews correctly highlight the first case-insensitive match even when Unicode lowercasing changes text length.
 - `SelectList` and `SettingsList` handle `tui.select.pageUp`/`pageDown` (a searchable `SettingsList` used to reset to the first row); `SettingsList` checks the cancel binding before its Space shortcut, and clips labels wider than the label column so values stay aligned.
 - Viewport-only repaints (same-size resize, content shrinking upward) delete Kitty images that left the repainted rows and clear an image's reserved rows before drawing it, instead of erasing the image afterwards.
 - iTerm2 inline images pass their reserved row count as the image height, so `maxHeightCells` limits the drawn image and not only the layout.
