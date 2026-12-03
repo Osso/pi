@@ -14,6 +14,7 @@ import {
 	BashToolDetachRegistry,
 	createBashToolDefinition,
 } from "../src/core/tools/bash.ts";
+import { releaseBashOnIdentityRead } from "./helpers/bash-runner-exit.ts";
 import { testProcessIdentity } from "./helpers/process-identity.ts";
 
 interface CancelAgentDetails extends Record<string, unknown> {
@@ -148,29 +149,31 @@ describe("bash tool background detach", () => {
 		expect(store.listAgents()).toHaveLength(0);
 	});
 
-	it.skipIf(process.platform === "win32")(
-		"reports a signal-killed foreground command as 128 plus the signal number",
-		async () => {
-			const cwd = await createTempDir();
-			const store = new MultiAgentStore();
-			const detachRegistry = new BashToolDetachRegistry();
-			const tool = createBashToolDefinition(cwd, {
-				backgroundJobs: createBackgroundJobs(cwd, store),
-				detachRegistry,
-			});
+	it.skipIf(process.platform === "win32").each([
+		{ name: "normal", race: false },
+		{ name: "runner exits during liveness check", race: true },
+	])("reports a signal-killed foreground command as 128 plus the signal number ($name)", async ({ race }) => {
+		const cwd = await createTempDir();
+		const store = new MultiAgentStore();
+		const detachRegistry = new BashToolDetachRegistry();
+		const backgroundJobs = createBackgroundJobs(cwd, store);
+		const releasePath = join(cwd, "release");
+		if (race) releaseBashOnIdentityRead(backgroundJobs.lifecycle, releasePath);
+		const command = "printf 'before-kill\\n'; kill -TERM $$";
+		const gatedCommand = `while [ ! -f ${quotePath(releasePath)} ]; do sleep 0.02; done; ${command}`;
+		const tool = createBashToolDefinition(cwd, { backgroundJobs, detachRegistry });
 
-			const execution = tool.execute(
-				"tool-bash-sigterm",
-				{ command: "printf 'before-kill\\n'; kill -TERM $$" },
-				undefined,
-				undefined,
-				{} as never,
-			);
+		const execution = tool.execute(
+			"tool-bash-sigterm",
+			{ command: race ? gatedCommand : command, timeout: race ? 10 : undefined },
+			undefined,
+			undefined,
+			{} as never,
+		);
 
-			await expect(execution).rejects.toThrow(/before-kill\s+Command exited with code 143$/);
-			expect(store.listAgents()).toHaveLength(0);
-		},
-	);
+		await expect(execution).rejects.toThrow(/before-kill\s+Command exited with code 143$/);
+		expect(store.listAgents()).toHaveLength(0);
+	});
 
 	it.skipIf(process.platform === "win32")("stops the foreground shell and its child on abort", async () => {
 		const cwd = await createTempDir();
