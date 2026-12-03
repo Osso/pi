@@ -172,15 +172,14 @@ function wrapSingleLine(line: string, width: number): string[] {
 
 		// Token itself is too long - break it character by character
 		if (tokenVisibleLength > width && !isWhitespace) {
-			if (currentLine) {
+			if (currentVisibleLength > 0) {
 				// Trim before the line-end reset (preserves background), which would otherwise block the final trimEnd()
 				wrapped.push(currentLine.trimEnd() + tracker.getLineEndReset());
-				currentLine = "";
-				currentVisibleLength = 0;
+				currentLine = tracker.getActiveCodes();
 			}
 
 			// Break long token - breakLongWord handles its own resets
-			const broken = breakLongWord(token, width, tracker);
+			const broken = breakLongWord(token, width, tracker, currentLine);
 			for (let i = 0; i < broken.length - 1; i++) {
 				const part = broken[i];
 				if (part !== undefined) wrapped.push(part);
@@ -231,9 +230,9 @@ function wrapSingleLine(line: string, width: number): string[] {
 	return wrapped.length > 0 ? wrapped.map((line) => line.trimEnd()) : [""];
 }
 
-function breakLongWord(word: string, width: number, tracker: AnsiCodeTracker): string[] {
+function breakLongWord(word: string, width: number, tracker: AnsiCodeTracker, prefix: string): string[] {
 	const lines: string[] = [];
-	let currentLine = tracker.getActiveCodes();
+	let currentLine = prefix;
 	let currentWidth = 0;
 
 	// First, separate ANSI codes from visible content

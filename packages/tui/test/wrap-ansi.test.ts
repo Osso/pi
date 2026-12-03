@@ -69,6 +69,19 @@ describe("wrapTextWithAnsi", () => {
 
 	// #10925
 	describe("styled words at the wrap boundary", () => {
+		it("carries the style into a long word without adding an empty row", () => {
+			assert.deepStrictEqual(wrapTextWithAnsi("\x1b[31mcat hello\x1b[0m", 3), [
+				"\x1b[31mcat",
+				"\x1b[31mhel",
+				"\x1b[31mlo\x1b[0m",
+			]);
+		});
+
+		it("keeps a zero-width semantic marker on the first visible row of a long word", () => {
+			const marker = "\x1b]133;A\x07";
+			assert.deepStrictEqual(wrapTextWithAnsi(`${marker}    hello`, 3), [`${marker}hel`, "lo"]);
+		});
+
 		it("keeps the closing code on the wrapped line and drops the following space", () => {
 			assert.deepStrictEqual(wrapTextWithAnsi("aaaa \x1b[1mbold\x1b[22m next word", 9), [
 				"aaaa \x1b[1mbold\x1b[22m",
