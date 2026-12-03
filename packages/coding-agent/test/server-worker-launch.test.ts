@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { workerLaunchPrefix } from "../src/cli/server-launch.ts";
-
+import { startWorker } from "../src/cli/server-worker.ts";
+import { isVerifiedPiRuntimeProcess } from "../src/core/runtime-process.ts";
 import { parseWorkerExecutables } from "../src/core/server-settings.ts";
 
 describe("pi server worker launch", () => {
@@ -22,6 +27,44 @@ describe("pi server worker launch", () => {
 			`server.workerExecutables[${JSON.stringify(key)}] must be an absolute executable path`,
 		);
 	});
+
+	it.runIf(process.platform === "linux")(
+		"recognizes a live mapped native worker with a different basename",
+		async () => {
+			const cwd = mkdtempSync(join(import.meta.dirname, "worker-launch-"));
+			const executable = join(cwd, "alternate-worker");
+			const resumePath = join(cwd, "saved session.jsonl");
+			try {
+				// The native fixture stays alive until its RPC input closes. A shebang would replace argv[0].
+				execFileSync("cc", ["-x", "c", "-o", executable, "-"], {
+					input: "#include <stdio.h>\nint main(void) { return getchar() != EOF; }\n",
+				});
+				const { child } = startWorker(
+					{ cwd, resumeSessionId: "saved", resumePath },
+					new Map([["saved", executable]]),
+				);
+				const closed = once(child, "close");
+				try {
+					if (!child.pid) throw new Error("Native worker did not start");
+					await vi.waitFor(() => expect(readlinkSync(`/proc/${child.pid}/exe`)).toBe(executable));
+					expect(isVerifiedPiRuntimeProcess(child.pid)).toBe(true);
+					expect(readFileSync(`/proc/${child.pid}/cmdline`, "utf8").split("\0")).toEqual([
+						"pi-rpc",
+						"--mode",
+						"rpc",
+						"--session",
+						resumePath,
+						"",
+					]);
+				} finally {
+					child.stdin?.end();
+					await closed;
+				}
+			} finally {
+				rmSync(cwd, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("passes only CLI arguments to the compiled binary", () => {
 		// Bun compile reports argv ["bun", "/$bunfs/root/pi", "server"] and no execArgv.

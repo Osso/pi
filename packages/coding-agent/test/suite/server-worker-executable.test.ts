@@ -87,8 +87,16 @@ it("rejects unknown IDs, missing executables and mismatched worker IDs without f
 	await withHeadlessPi(async (agent) => {
 		indexTranscript(agent, "missing");
 		indexTranscript(agent, "mismatch", "wrong");
+		indexTranscript(agent, "no-interpreter");
+		const noInterpreter = join(agent.paths.tempDir, "no-interpreter");
+		writeFileSync(noInterpreter, "# Plain text with no shebang.\n", { mode: 0o700 });
 		const { client, daemon, runtimeDir } = await startDaemon(agent, null, {
-			workerExecutables: { unknown: executable, missing: join(agent.paths.tempDir, "absent"), mismatch: executable },
+			workerExecutables: {
+				unknown: executable,
+				missing: join(agent.paths.tempDir, "absent"),
+				mismatch: executable,
+				"no-interpreter": noInterpreter,
+			},
 		});
 		const resume = (resumeSessionId: string) =>
 			client.request("start_session", { cwd: agent.paths.workspaceDir, resumeSessionId });
@@ -107,6 +115,10 @@ it("rejects unknown IDs, missing executables and mismatched worker IDs without f
 			expect(await readWorkerState(client, freshId)).toMatchObject({ model: { id: "headless-faux-1" } });
 			expect(await resume("unknown")).toMatchObject({ success: false, error: { code: "not_found" } });
 			expect(await resume("missing")).toMatchObject({ success: false, error: { code: "server_error" } });
+			expect(await resume("no-interpreter")).toMatchObject({
+				success: false,
+				error: { code: "server_error", message: expect.stringContaining("ENOEXEC") },
+			});
 			expect(await resume("mismatch")).toMatchObject({
 				success: false,
 				error: { message: "Resumed worker opened wrong, expected mismatch" },

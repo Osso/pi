@@ -69,6 +69,7 @@
 - `pi server` session summaries (`list_sessions`, `session_updated`) carry `turn: { busy, since }` for live server workers. The field tracks turn activity independently of heartbeat status and is omitted for external and ended sessions.
 
 - `pi server` adds local-only commands to grant, list, and revoke remote execution access for existing sessions. A grant takes effect after the other machine accepts it. Revocation also refuses further calls on cached remote tool workers. See [docs/server.md](docs/server.md#granting-one-session).
+- `pi server` can use a different RPC executable for an exact saved session ID on resume and restore. Set [`server.workerExecutables`](docs/server.md#worker-executables) in global settings. New and unmapped sessions keep the normal worker.
 
 ### Changed
 
@@ -1218,6 +1219,7 @@
 - Fixed a Claude bridge tool-use turn becoming `aborted` in memory when its query failed or was aborted while the tool ran. The next request then left the turn out and sent its tool result alone, which `anthropic-messages` providers reject with `unexpected tool_use_id`.
 - Fixed `close_agent` on an agent that had already finished reporting `runtime ownership unavailable`; it now says the agent already finished and has nothing to cancel.
 - Fixed a resumed session with no stored model (one that never changed model) getting an arbitrary model. It ignored its transcript and used the current default model, or, when that was unavailable, the first available provider default (for example the deprecated `opencode-go/kimi-k2.6`). It now restores the model of its last model change or assistant message, else the default model. When that model is not available, the session gets no model and the reason (`Could not restore model ...`), never another model. Print and JSON modes exit with it. An RPC worker (such as a `pi server` worker, so `start_session` succeeds) starts without a model: `get_state` reports the reason as `modelError`, and `prompt` fails with it until `set_model` selects a model.
+- Liveness checks now recognize a mapped native RPC worker even when its executable is not named `pi`. On POSIX Node, `pi server` no longer lets the runtime retry an invalid mapped executable through a shell.
 
 ### Changed
 
