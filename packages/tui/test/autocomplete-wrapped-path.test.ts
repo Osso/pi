@@ -19,6 +19,10 @@ const cases = [
 	["see (`src/ma|in.ts`) next", "src/main.ts", "see (`src/main.ts|`) next"],
 	["see [src/ma|in[1].ts]", "src/main[1].ts", "see [src/main[1].ts|]"],
 	["see [src/ma|in].ts]", "src/main].ts", "see [src/main].ts|]"],
+	["see [src/ma|in]", "src/main]", "see [src/main]|]"],
+	["see [src/ma|]", "src/main]", "see [src/main]|]"],
+	["see [src/ma|in]]", "src/main]", "see [src/main]|]"],
+	["see ((src/ma|in))", "src/main)", "see ((src/main)|))"],
 ] as const;
 
 for (const [input, filename, expected] of cases) {

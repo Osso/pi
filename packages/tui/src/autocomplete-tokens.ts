@@ -46,14 +46,22 @@ export function matchingTokenSuffixLength(
 	const quoted = prefix.startsWith('"') || prefix.startsWith('@"');
 	const end = quoted ? afterCursor.indexOf('"') + 1 : afterCursor.search(tokenEndRegex);
 	const tokenRest = afterCursor.slice(0, end);
-	if (value.endsWith(tokenRest)) return tokenRest.length;
-	const closer = PATH_WRAPPERS[beforePrefix.slice(-1)];
-	if (quoted || !closer) return 0;
-	// A closer can occur inside the filename. Prefer the longest suffix that matches before a closer.
-	for (let i = Math.min(tokenRest.length - 1, value.length); i > 0; i--) {
-		if (tokenRest[i] === closer && value.endsWith(tokenRest.slice(0, i))) return i;
+	const unwrappedOverlap = value.endsWith(tokenRest) ? tokenRest.length : 0;
+	if (quoted || !tokenRest) return unwrappedOverlap;
+
+	let closers = "";
+	for (let i = beforePrefix.length - 1; i >= 0; i--) {
+		const closer = PATH_WRAPPERS[beforePrefix.charAt(i)];
+		if (!closer) break;
+		closers += closer;
 	}
-	return 0;
+	if (!closers || (unwrappedOverlap && !tokenRest.endsWith(closers))) return unwrappedOverlap;
+
+	// Reserve the closing wrappers even if the selected filename ends in the same punctuation.
+	const wrapperStart = tokenRest.lastIndexOf(closers);
+	if (wrapperStart < 0) return unwrappedOverlap;
+	const existing = tokenRest.slice(0, wrapperStart);
+	return value.endsWith(existing) || value.startsWith(prefix + existing) ? existing.length : 0;
 }
 
 // Strip opening wrappers before a path, e.g. "(~/Dev" -> "~/Dev" or "`src/ma" -> "src/ma".
