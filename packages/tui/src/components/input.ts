@@ -371,7 +371,7 @@ export class Input implements Component, Focusable {
 		// Single line: expand tabs, then drop line breaks and every other C0, DEL, and C1 control
 		const cleanText = decodePastedControlKeys(pastedText)
 			.replace(/\t/g, "    ")
-			.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+			.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, "");
 
 		// Insert at cursor position
 		this.value = this.value.slice(0, this.cursor) + cleanText + this.value.slice(this.cursor);

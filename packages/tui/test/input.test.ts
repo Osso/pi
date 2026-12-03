@@ -128,11 +128,11 @@ describe("Input component", () => {
 		assert.strictEqual(input.getValue(), "");
 	});
 
-	it("pastes tmux CSI-u newlines and C1 controls as plain single-line text", () => {
+	it("drops pasted tmux newlines, Unicode line separators, and C1 controls from single-line text", () => {
 		const input = new Input();
 
-		input.handleInput("\x1b[200~line1\x1b[106;5uline2\x1b[106;5uline3\x1b[201~");
-		assert.strictEqual(input.getValue(), "line1line2line3");
+		input.handleInput("\x1b[200~line1\x1b[106;5uline2\x1b[106;5uline3\u2028line4\u2029line5\x1b[201~");
+		assert.strictEqual(input.getValue(), "line1line2line3line4line5");
 
 		input.setValue("");
 		// \x9b is the single-byte CSI: \x9b2J would clear the screen when the input line is written.
