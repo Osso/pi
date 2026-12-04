@@ -6,7 +6,7 @@
  */
 
 import type { AgentMessage, AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent, SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
@@ -69,7 +69,7 @@ export type RpcCommand =
 	| { id?: string; type: "set_session_name"; name: string }
 
 	// Messages
-	| { id?: string; type: "get_messages" }
+	| { id?: string; type: "get_messages"; includeStreaming?: boolean }
 
 	// Commands (available for invocation via prompt)
 	| { id?: string; type: "get_commands" }
@@ -335,7 +335,11 @@ export type RpcResponse =
 			type: "response";
 			command: "get_messages";
 			success: true;
-			data: { messages: AgentMessage[]; toolCallStarts: Record<string, number> };
+			data: {
+				messages: AgentMessage[];
+				toolCallStarts: Record<string, number>;
+				streamingMessage?: AssistantMessage;
+			};
 	  }
 
 	// Commands

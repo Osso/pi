@@ -5,6 +5,7 @@ import type { ExtensionUIQuestion } from "../core/extensions/types.ts";
 import { getControlDbPath } from "../core/session-control-db.ts";
 import { deleteSessionTree } from "../core/session-delete.ts";
 import type {
+	RpcCommand,
 	RpcEvent,
 	RpcExtensionUIDismiss,
 	RpcExtensionUIRequest,
@@ -400,13 +401,20 @@ async function handleAttachSession({ frame, client, workers, respond, fail }: Co
 	worker.clients.add(client);
 	const snapshot: Record<string, unknown> = {};
 	let snapshotWatermark = worker.sequence;
-	for (const command of ["get_state", "get_messages", "get_agents"]) {
-		const response = await rpcCommand(worker, { type: command });
-		if (response.success) snapshot[command] = (response as RpcCommandResponse).data;
-		if (command !== "get_messages") continue;
+	const captureHistoryCut = () => {
+		// A later event may be in the same stdout chunk as the history response.
 		snapshotWatermark = worker.sequence;
-		// The dialogs open at the watermark; a later answer or dismiss is an event after it.
 		snapshot.pending_dialogs = [...worker.pendingDialogs.values()];
+	};
+	const snapshotCommands = [
+		{ type: "get_state" },
+		{ type: "get_messages", includeStreaming: true },
+		{ type: "get_agents" },
+	] satisfies RpcCommand[];
+	for (const command of snapshotCommands) {
+		const onResponse = command.type === "get_messages" ? captureHistoryCut : undefined;
+		const response = await rpcCommand(worker, command, { onResponse });
+		if (response.success && "data" in response) snapshot[command.type] = response.data;
 	}
 	const firstSequence = snapshotWatermark + 1;
 	attachment.buffering = false;

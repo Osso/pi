@@ -141,12 +141,12 @@ const UNBOUNDED_COMMANDS = new Set(["prompt", "steer", "follow_up"]);
 /**
  * Send one RPC command and await its response. Commands time out after 30 seconds, except the unbounded ones
  * and `options.untilExit`: the startup `get_state` of a worker that loads a large session waits as long as
- * the worker lives.
+ * the worker lives. `onResponse` runs before the reader can process the next frame.
  */
 export function rpcCommand(
 	worker: Worker,
 	command: Record<string, unknown>,
-	options: { untilExit?: boolean } = {},
+	options: { untilExit?: boolean; onResponse?: () => void } = {},
 ): Promise<RpcResponse> {
 	const id = `server-${++worker.requestNumber}`;
 	return new Promise((resolve, reject) => {
@@ -160,6 +160,7 @@ export function rpcCommand(
 					}, 30_000);
 		worker.pending.set(id, (response) => {
 			clearTimeout(timeout);
+			options.onResponse?.();
 			resolve(response);
 		});
 		writeWorkerLine(worker, { ...command, id }).catch((error: unknown) => {

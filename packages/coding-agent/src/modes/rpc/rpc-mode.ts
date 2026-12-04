@@ -660,14 +660,6 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 			}
 
 			// =================================================================
-			// Messages
-			// =================================================================
-
-			case "get_messages": {
-				return success(id, "get_messages", rpcMessages(session));
-			}
-
-			// =================================================================
 			// Commands (available for invocation via prompt)
 			// =================================================================
 
@@ -773,8 +765,14 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, agents?: RpcA
 
 		const command = parsed as RpcCommand;
 		try {
-			commandsInFlight++;
-			const response = await handleCommand(command).finally(() => commandsInFlight--);
+			let response: RpcResponse | undefined;
+			if (command.type === "get_messages") {
+				// Read and serialize history before a later event can reach the attach watermark.
+				response = success(command.id, command.type, rpcMessages(session, command.includeStreaming === true));
+			} else {
+				commandsInFlight++;
+				response = await handleCommand(command).finally(() => commandsInFlight--);
+			}
 			if (response) {
 				output(response);
 				await waitForRawStdoutBackpressure();

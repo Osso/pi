@@ -1,5 +1,8 @@
 import type { AgentSession } from "../../core/agent-session.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
+import type { RpcResponse } from "./rpc-types.ts";
+
+type MessagesData = Extract<RpcResponse, { command: "get_messages" }>["data"];
 
 /**
  * When each tool call on the current branch started, by tool call ID: the time its assistant
@@ -15,7 +18,9 @@ function toolCallStarts(sessionManager: SessionManager): Record<string, number> 
 	return starts;
 }
 
-/** The `get_messages` response data: the conversation and its tool call start times. */
-export function rpcMessages(session: AgentSession) {
-	return { messages: session.messages, toolCallStarts: toolCallStarts(session.sessionManager) };
+/** Read conversation history and, when requested, its separate in-progress assistant message. */
+export function rpcMessages(session: AgentSession, includeStreaming: boolean): MessagesData {
+	const history = { messages: session.messages, toolCallStarts: toolCallStarts(session.sessionManager) };
+	const streamingMessage = includeStreaming ? session.agent.state.streamingMessage : undefined;
+	return streamingMessage?.role === "assistant" ? { ...history, streamingMessage } : history;
 }

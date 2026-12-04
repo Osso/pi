@@ -236,7 +236,7 @@ The `model` field is a full [Model](#model) object, or absent when the session h
 
 #### get_messages
 
-Get all messages in the conversation.
+Get all completed messages in the conversation.
 
 ```json
 {"type": "get_messages"}
@@ -253,6 +253,8 @@ Response:
 ```
 
 Messages are `AgentMessage` objects (see [Message Types](#message-types)). `toolCallStarts` maps each tool call ID on the current branch to when the call started (Unix ms): the time its assistant message was saved. An assistant message's own `timestamp` is when it began streaming; with the tool result's `timestamp`, `toolCallStarts` gives a call's duration.
+
+Send `{"type":"get_messages","includeStreaming":true}` to also read the current partial [AssistantMessage](#assistantmessage) with the history. When present, it is in `data.streamingMessage`, not in `data.messages`. The field is absent when no assistant message is streaming or when `includeStreaming` is not `true`.
 
 ### Model
 
