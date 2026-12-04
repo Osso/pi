@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	stream as streamGoogleGenerativeAi,
-	streamSimple as streamSimpleGoogleGenerativeAi,
-} from "../src/api/google-generative-ai.ts";
+import { stream as streamGoogleGenerativeAi } from "../src/api/google-generative-ai.ts";
 import { stream as streamGoogleVertex, streamSimple as streamSimpleGoogleVertex } from "../src/api/google-vertex.ts";
 import type { Context, Model, ThinkingLevel } from "../src/types.ts";
 
@@ -95,49 +92,42 @@ async function capturePayload(
 		: captureVertexPayload(modelId, thinking);
 }
 
-async function captureSimplePayload(
-	api: "google-generative-ai" | "google-vertex",
+async function captureVertexSimplePayload(
 	modelId: string,
 	reasoning: ThinkingLevel | undefined,
 ): Promise<CapturedPayload> {
 	let capturedPayload: CapturedPayload | undefined;
-	const options = {
+	const stream = streamSimpleGoogleVertex(makeModel("google-vertex", modelId), makeContext(), {
 		apiKey: "fake-key",
 		reasoning,
-		onPayload: (payload: unknown) => {
+		onPayload: (payload) => {
 			capturedPayload = payload as CapturedPayload;
 			throw new PayloadCaptured();
 		},
-	};
-	const stream =
-		api === "google-generative-ai"
-			? streamSimpleGoogleGenerativeAi(makeModel(api, modelId), makeContext(), options)
-			: streamSimpleGoogleVertex(makeModel(api, modelId), makeContext(), options);
+	});
 
 	await stream.result();
 	if (!capturedPayload) {
-		throw new Error(`Expected ${api} payload to be captured`);
+		throw new Error("Expected Google Vertex payload to be captured");
 	}
 	return capturedPayload;
 }
 
-describe("Gemini 4 thinking config", () => {
-	const apis = ["google-generative-ai", "google-vertex"] as const;
-
-	it.each(apis)("sends LOW instead of thinkingBudget when reasoning is off on %s", async (api) => {
-		const payload = await captureSimplePayload(api, "gemini-4-neon", undefined);
+describe("Gemini 4 thinking config on Vertex", () => {
+	it("sends LOW instead of thinkingBudget when reasoning is off", async () => {
+		const payload = await captureVertexSimplePayload("gemini-4-neon", undefined);
 
 		expect(payload.config?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
 	});
 
-	it.each(apis)("maps minimal reasoning to LOW on %s", async (api) => {
-		const payload = await captureSimplePayload(api, "gemini-4-neon", "minimal");
+	it("maps minimal reasoning to LOW", async () => {
+		const payload = await captureVertexSimplePayload("gemini-4-neon", "minimal");
 
 		expect(payload.config?.thinkingConfig).toEqual({ includeThoughts: true, thinkingLevel: "LOW" });
 	});
 
-	it.each(apis)("sends MEDIUM thinking level for medium reasoning on %s", async (api) => {
-		const payload = await captureSimplePayload(api, "gemini-4-hydrogen", "medium");
+	it("sends MEDIUM thinking level for medium reasoning", async () => {
+		const payload = await captureVertexSimplePayload("gemini-4-hydrogen", "medium");
 
 		expect(payload.config?.thinkingConfig).toEqual({ includeThoughts: true, thinkingLevel: "MEDIUM" });
 	});
