@@ -340,7 +340,7 @@ export const streamSimple: StreamFunction<"google-vertex", SimpleStreamOptions> 
 	const effort = (clampedReasoning === "off" ? "high" : clampedReasoning) as ClampedThinkingLevel;
 	const geminiModel = model as unknown as Model<"google-generative-ai">;
 
-	if (isGemini3ProModel(geminiModel) || isGemini3FlashModel(geminiModel)) {
+	if (isGemini3ProModel(geminiModel) || isGemini3FlashModel(geminiModel) || isGemini4Model(geminiModel)) {
 		return stream(model, context, {
 			...base,
 			thinking: {
@@ -544,6 +544,11 @@ function isGemini3FlashModel(model: Model<"google-generative-ai">): boolean {
 	return /gemini-3(?:\.\d+)?-flash/.test(id) || id === "gemini-flash-latest" || id === "gemini-flash-lite-latest";
 }
 
+/** Gemini 4 models accept only LOW, MEDIUM, and HIGH thinking levels; they reject MINIMAL and thinkingBudget. */
+function isGemini4Model(model: Model<"google-generative-ai">): boolean {
+	return /gemini-4(?:\.\d+)?-/.test(model.id.toLowerCase());
+}
+
 function getDisabledThinkingConfig(model: Model<"google-vertex">): ThinkingConfig {
 	// Google docs: Gemini 3.1 Pro cannot disable thinking, and Gemini 3 Flash / Flash-Lite
 	// do not support full thinking-off either. For Gemini 3 models, use the lowest supported
@@ -552,7 +557,7 @@ function getDisabledThinkingConfig(model: Model<"google-vertex">): ThinkingConfi
 	if (isGemini3ProModel(geminiModel)) {
 		return { thinkingLevel: ThinkingLevel.LOW };
 	}
-	if (geminiModel.id === "gemini-3.7-flash") {
+	if (geminiModel.id === "gemini-3.7-flash" || isGemini4Model(geminiModel)) {
 		return { thinkingLevel: ThinkingLevel.LOW };
 	}
 	if (isGemini3FlashModel(geminiModel)) {
@@ -579,7 +584,7 @@ function getGemini3ThinkingLevel(
 	}
 	switch (effort) {
 		case "minimal":
-			return "MINIMAL";
+			return isGemini4Model(model) ? "LOW" : "MINIMAL";
 		case "low":
 			return "LOW";
 		case "medium":
