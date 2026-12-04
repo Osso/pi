@@ -1,26 +1,21 @@
 #!/usr/bin/env python3
-"""Ship a public runtime to agent-server or install/update it for the current user."""
+"""Ship a public runtime to osso@agent-server. Never installs or updates other accounts."""
 
 import ctypes
 import fcntl
 import os
 from pathlib import Path
-import pwd
 import random
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 
 HOST = "osso@agent-server"
 SHARE = Path("/home/osso/.local/share")
 INSTALL = SHARE / "pi"
-# Other agent-server accounts with their own installation, updated after osso's.
-ACCOUNTS = ("allison",)
-ACCOUNT_PATH = "PATH=/usr/local/bin:/usr/bin:/bin"
 SSH = [
     "ssh",
     "-o",
@@ -118,63 +113,6 @@ def exchange_directories(left, right):
     rename_directories(left, right, 2)
 
 
-def install_local(runtime):
-    home = Path.home()
-    install = home / ".local/share/pi"
-    launcher = home / ".local/bin/pi"
-    for target in (install, launcher):
-        if target.exists() or target.is_symlink():
-            raise RuntimeError(f"fresh installation target already exists: {target}")
-    validate_public_runtime(runtime)
-    install.parent.mkdir(parents=True, exist_ok=True)
-    launcher.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".pi-runtime-", dir=install.parent
-    ) as workspace:
-        stage = Path(workspace) / "runtime"
-        shutil.copytree(runtime, stage, symlinks=True)
-        validate_public_runtime(stage)
-        expected_version = validate_version(stage)
-        # RENAME_NOREPLACE refuses even a target created during staging validation.
-        rename_directories(stage, install, 1)
-        try:
-            if validate_version(install) != expected_version:
-                raise RuntimeError(
-                    f"activation validation version changed at {install}"
-                )
-            launcher.symlink_to(install / "pi")
-        except BaseException:
-            shutil.rmtree(install)
-            raise
-
-
-def update_local(runtime):
-    uid = os.geteuid()
-    home = Path(pwd.getpwuid(uid).pw_dir)
-    install = home / ".local/share/pi"
-    launcher = home / ".local/bin/pi"
-    if install.is_symlink() or not install.is_dir():
-        raise RuntimeError(f"requires existing real installation: {install}")
-    if install.stat().st_uid != uid:
-        raise RuntimeError(f"installation must belong to current account: {install}")
-    if (
-        not launcher.is_symlink()
-        or launcher.lstat().st_uid != uid
-        or launcher.resolve() != install / "pi"
-        or not (install / "pi").is_file()
-    ):
-        raise RuntimeError(
-            f"requires current account launcher pointing to {install / 'pi'}: {launcher}"
-        )
-    validate_public_runtime(runtime)
-    with tempfile.TemporaryDirectory(
-        prefix=".pi-runtime-", dir=install.parent
-    ) as workspace:
-        stage = Path(workspace) / "runtime"
-        shutil.copytree(runtime, stage, symlinks=True)
-        activate(stage, install)
-
-
 def activate(stage, install):
     if install.is_symlink() or not install.is_dir():
         raise RuntimeError(f"requires existing real installation: {install}")
@@ -188,35 +126,6 @@ def activate(stage, install):
         exchange_directories(stage, install)
         raise
     shutil.rmtree(stage)
-
-
-def update_account(account, runtime):
-    home = pwd.getpwnam(account).pw_dir
-    # The account cannot read osso's private home, so it updates from a public /tmp stage.
-    with tempfile.TemporaryDirectory(prefix="pi-runtime-") as workspace:
-        stage = Path(workspace)
-        stage.chmod(0o755)
-        shutil.copytree(runtime, stage / "runtime", symlinks=True)
-        helper = stage / "deploy.py"
-        shutil.copy2(Path(__file__).resolve(), helper)
-        command = [
-            "authsudo",
-            "-u",
-            account,
-            "env",
-            "-i",
-            f"HOME={home}",
-            ACCOUNT_PATH,
-            sys.executable,
-            str(helper),
-            "--update-local",
-            str(stage / "runtime"),
-        ]
-        result = subprocess.run(
-            command, cwd="/", capture_output=True, text=True, timeout=180
-        )
-    if result.returncode != 0:
-        raise RuntimeError(f"{account} runtime update failed: {result.stderr.strip()}")
 
 
 def run_transport(command, timeout, retry_codes=()):
@@ -266,12 +175,6 @@ def ship(runtime):
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--update-local":
-        update_local(Path(sys.argv[2]))
-        return
-    if len(sys.argv) == 3 and sys.argv[1] == "--install-local":
-        install_local(Path(sys.argv[2]))
-        return
     if len(sys.argv) == 3 and sys.argv[1] == "--activate":
         token = sys.argv[2]
         if not re.fullmatch(r"\.pi-runtime-[0-9a-f]{32}", token):
@@ -287,14 +190,11 @@ def main():
                     "another runtime activation is in progress"
                 ) from error
             activate(workspace / "runtime", INSTALL)
-            for account in ACCOUNTS:
-                update_account(account, INSTALL)
             shutil.rmtree(workspace)
         return
     if len(sys.argv) != 2:
         raise RuntimeError(
-            "usage: deploy-agent-server-runtime.py INSTALLED_RUNTIME "
-            "| --install-local PUBLIC_RUNTIME | --update-local PUBLIC_RUNTIME"
+            "usage: deploy-agent-server-runtime.py INSTALLED_RUNTIME"
         )
     ship(Path(sys.argv[1]))
 
