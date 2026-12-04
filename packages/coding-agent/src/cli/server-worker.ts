@@ -12,8 +12,8 @@ import { listSessions, readSessionDirectoryEntry } from "../core/session-directo
 import type { SessionDirectoryEntry } from "../core/session-health.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 import { attachJsonlLineReader } from "../modes/rpc/jsonl.ts";
-import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
-import type { ServerSessionSummary, Worker } from "./server-command.ts";
+import type { RpcResponse } from "../modes/rpc/rpc-types.ts";
+import type { ServerSessionEvent, ServerSessionSummary, Worker } from "./server-command.ts";
 import { spawnRpcWorker, workerLaunchPrefix } from "./server-launch.ts";
 import { forgetOwnedSession } from "./server-restore.ts";
 import { readActiveSessionAgents } from "./server-session-agents.ts";
@@ -181,6 +181,13 @@ export function writeWorkerLine(worker: Worker, frame: Record<string, unknown>):
 	});
 }
 
+export async function forwardDialogResponse(worker: Worker, command: Record<string, unknown>): Promise<void> {
+	await writeWorkerLine(worker, command);
+	if (typeof command.id === "string" && worker.pendingDialogs.delete(command.id)) {
+		publishSessionEvent(worker, { type: "extension_ui_dismiss", id: command.id });
+	}
+}
+
 /** Dialogs a client that attaches later gets in its snapshot; `questions` reach clients through `list_questions`. */
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
@@ -198,7 +205,7 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 		return;
 	}
 	if (frame.type === "response") return;
-	const event = frame as unknown as RpcEvent;
+	const event = frame as unknown as ServerSessionEvent;
 	if (event.type === "agent_start" || event.type === "agent_settled") {
 		const busy = event.type === "agent_start";
 		if (worker.turn.busy !== busy) worker.turn = { busy, since: new Date().toISOString() };
@@ -233,6 +240,10 @@ export function parseWorkerLine(worker: Worker, line: string): void {
 	const updated =
 		frame.type === "extension_ui_update" && worker.directQuestions.get(`${worker.sessionId}:${frame.id}`);
 	if (updated && frame.review === "escalated") updated.review = "escalated";
+	publishSessionEvent(worker, event);
+}
+
+function publishSessionEvent(worker: Worker, event: ServerSessionEvent): void {
 	const sequence = ++worker.sequence;
 	for (const client of worker.clients) {
 		const attachment = client.attachments.get(worker.sessionId);

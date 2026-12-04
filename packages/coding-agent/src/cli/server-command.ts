@@ -4,7 +4,13 @@ import { homedir } from "node:os";
 import type { ExtensionUIQuestion } from "../core/extensions/types.ts";
 import { getControlDbPath } from "../core/session-control-db.ts";
 import { deleteSessionTree } from "../core/session-delete.ts";
-import type { RpcEvent, RpcResponse } from "../modes/rpc/rpc-types.ts";
+import type {
+	RpcEvent,
+	RpcExtensionUIDismiss,
+	RpcExtensionUIRequest,
+	RpcExtensionUIUpdate,
+	RpcResponse,
+} from "../modes/rpc/rpc-types.ts";
 import type { HubClient, ServerHub } from "./server-hub.ts";
 import type { HubRequest } from "./server-hub-requests.ts";
 import { handleListDirectory } from "./server-list-directory.ts";
@@ -25,11 +31,11 @@ import type { ServerSessionAgent } from "./server-session-agents.ts";
 import { errorMessage, serverHostId } from "./server-wire.ts";
 import {
 	endWorker,
+	forwardDialogResponse,
 	rpcCommand,
 	sessionSummaries,
 	sessionSummaryForId,
 	startWorker,
-	writeWorkerLine,
 } from "./server-worker.ts";
 
 type RpcCommandResponse = Extract<RpcResponse, { command: "get_state" }>;
@@ -97,10 +103,12 @@ export type Worker = {
 	remoteToolGrantHash?: string;
 };
 
+export type ServerSessionEvent = RpcEvent | RpcExtensionUIRequest | RpcExtensionUIDismiss | RpcExtensionUIUpdate;
+
 type Attachment = {
 	mode: "observe" | "control";
 	buffering: boolean;
-	events: Array<{ sequence: number; event: RpcEvent }>;
+	events: Array<{ sequence: number; event: ServerSessionEvent }>;
 };
 export type Subscription = "sessions" | "questions" | "machines";
 /** One protocol connection: a socket client, or on a spoke, one hub connection carried over the link. */
@@ -472,8 +480,7 @@ async function handleSessionRpc({
 	const grantHash = client.viaHubLink && !readOnly ? worker.remoteToolGrantHash : undefined;
 	if (grantHash && !isIssuedRemoteGrantHash(grantHash)) return refuseRemoteExecution(fail);
 	if (command.type === "extension_ui_response") {
-		await writeWorkerLine(worker, command);
-		worker.pendingDialogs.delete(String(command.id));
+		await forwardDialogResponse(worker, command);
 		// Answered in the session: it leaves the question list, or clients keep offering it.
 		if (worker.directQuestions.delete(`${worker.sessionId}:${String(command.id)}`)) publishUpdates();
 		return respond({

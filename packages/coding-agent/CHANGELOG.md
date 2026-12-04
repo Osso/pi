@@ -1566,6 +1566,7 @@
 - Fixed CLI and SDK documentation examples to exclude the built-in `ask_questions` tool by its correct name.
 - Fixed backslash parity before double quotes in prompt-template arguments. Each pair produces a literal backslash; an odd remainder escapes the quote, and an even count closes it. Other backslashes and single-quote handling are unchanged.
 - Fixed extension inventory to display tabs in filenames as visible `\t` escapes, and a literal backslash followed by `t` as `\\t`, without changing actual extension paths.
+- Fixed `pi server` leaving dialogs open on other attached clients after an answer. The server publishes a sequenced `extension_ui_dismiss` with only the dialog ID after forwarding an answer to a pending `select`, `confirm`, `input` or `editor` dialog. Unknown and duplicate answers do not generate this event.
 
 ### Removed
 

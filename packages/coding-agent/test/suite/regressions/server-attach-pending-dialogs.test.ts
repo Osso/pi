@@ -12,7 +12,7 @@ import { type Frame, ServerClient, startDaemon, stopDaemon } from "../server-dae
 const SECRET = "replayed-secret-4c1d";
 const LABEL = "Deploy token";
 
-type Attached = { snapshot: { pending_dialogs: Frame[] } };
+type Attached = { firstSequence: number; snapshot: { pending_dialogs: Frame[] } };
 
 async function startSession(client: ServerClient, agent: HeadlessPi) {
 	const started = await client.request("start_session", { cwd: agent.paths.workspaceDir });
@@ -67,6 +67,7 @@ describe("pi server attach with a pending dialog", () => {
 			const { daemon, client, runtimeDir } = await startDaemon(agent, null);
 			const socketPath = join(runtimeDir, "pi", "server.sock");
 			let late: ServerClient | undefined;
+			let observer: ServerClient | undefined;
 			try {
 				const session = await startSession(client, agent);
 				expect((await client.request("attach_session", { ...session, mode: "control" })).success).toBe(true);
@@ -81,29 +82,64 @@ describe("pi server attach with a pending dialog", () => {
 					expect.objectContaining({ type: "extension_ui_request", method: "input", title: LABEL, secret: true }),
 				]);
 
+				observer = await ServerClient.connect(socketPath);
+				const observing = await observer.request("attach_session", { ...session, mode: "observe" });
+				expect(observing.success).toBe(true);
+				const { snapshot, firstSequence } = observing.data as Attached;
+				expect(snapshot.pending_dialogs).toEqual(dialogs);
+
+				const unknown = await late.request("session_rpc", {
+					...session,
+					command: { type: "extension_ui_response", id: "unknown-dialog", value: SECRET },
+				});
+				expect(unknown.success).toBe(true);
 				const answered = await late.request("session_rpc", {
 					...session,
 					command: { type: "extension_ui_response", id: dialogs[0].id, value: SECRET },
 				});
 				expect(answered.success).toBe(true);
+				const dismissed = await observer.waitForEvent(
+					(event) => (event.event as Frame | undefined)?.type === "extension_ui_dismiss",
+				);
+				expect(dismissed).toEqual({
+					type: "session_event",
+					...session,
+					sequence: expect.any(Number),
+					event: { type: "extension_ui_dismiss", id: dialogs[0].id },
+				});
+				expect(dismissed.sequence).toBeGreaterThanOrEqual(firstSequence);
+				const duplicate = await late.request("session_rpc", {
+					...session,
+					command: { type: "extension_ui_response", id: dialogs[0].id, value: "duplicate" },
+				});
+				expect(duplicate.success).toBe(true);
 				const followUp = await agent.waitForLlmRequest((item) =>
 					JSON.stringify(item.messages).includes("Saved secret"),
 				);
 				expect(readFileSync(destination, "utf8")).toBe(`${SECRET}\n`);
 				agent.respondToLlmRequest(
 					followUp.id,
-					fauxAssistantMessage([fauxToolCall("end_turn", { reason: "Saved." })], { stopReason: "toolUse" }),
+					fauxAssistantMessage(
+						[{ type: "text", text: "Saved." }, fauxToolCall("end_turn", { reason: "Saved." })],
+						{
+							stopReason: "toolUse",
+						},
+					),
 				);
 
+				// Check every event up to turn settlement: no unknown or duplicate dismiss is published.
+				await observer.waitForEvent((event) => {
+					const payload = event.event as Frame | undefined;
+					if (payload?.type === "extension_ui_dismiss") expect(event).toEqual(dismissed);
+					return payload?.type === "agent_settled";
+				});
+
 				// Answered: a client that attaches now gets no dialog.
-				const observer = await ServerClient.connect(socketPath);
-				try {
-					const again = await observer.request("attach_session", { ...session, mode: "observe" });
-					expect((again.data as Attached).snapshot.pending_dialogs).toEqual([]);
-				} finally {
-					observer.close();
-				}
+				const again = await observer.request("attach_session", { ...session, mode: "observe" });
+				expect(again.success).toBe(true);
+				expect((again.data as Attached).snapshot.pending_dialogs).toEqual([]);
 			} finally {
+				observer?.close();
 				late?.close();
 				client.close();
 				await stopDaemon(daemon, runtimeDir);
